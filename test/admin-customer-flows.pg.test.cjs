@@ -214,6 +214,27 @@ after(async () => {
   await db.end();
 });
 
+test('favorites API enforces customer ownership and persists across reads', { skip: !enabled }, async () => {
+  const path = `/favorites/${ids.tour}`;
+  assert.equal((await request('/favorites')).status, 401);
+  assert.equal((await request('/favorites', { token: tokens.company })).status, 403);
+  assert.equal((await request(`/favorites/${ids.draftTour}`, { token: tokens.customer, method: 'POST' })).status, 404);
+  assert.equal((await request(path, { token: tokens.customer, method: 'POST' })).status, 201);
+  assert.equal((await request(path, { token: tokens.customer, method: 'POST' })).status, 201);
+  assert.equal((await request(path, { token: tokens.customer })).data.favorite, true);
+  assert.equal((await request(path, { token: tokens.otherCustomer })).data.favorite, false);
+  assert.equal((await request('/favorites', { token: tokens.customer })).data.filter((tour) => tour.id === ids.tour).length, 1);
+  assert.equal((await request('/favorites', { token: tokens.otherCustomer })).data.some((tour) => tour.id === ids.tour), false);
+  const { RecommendationRepository } = require('../dist/recommendation/repositories/recommendation.repository');
+  const recommendation = new RecommendationRepository({ query: (sql, args) => db.query(sql, args) });
+  assert.ok((await recommendation.getFavoriteTours(ids.customer)).some((tour) => tour.tourId === ids.tour));
+  await request(path, { token: tokens.otherCustomer, method: 'DELETE' });
+  assert.equal((await request(path, { token: tokens.customer })).data.favorite, true);
+  await request(path, { token: tokens.customer, method: 'DELETE' });
+  assert.equal((await request(path, { token: tokens.customer })).data.favorite, false);
+  assert.equal((await recommendation.getFavoriteTours(ids.customer)).length, 0);
+});
+
 test('FLOW-01 customer booking enforces eligibility, capacity, and serialized overbooking', { skip: !enabled, timeout: 30000 }, async () => {
   const publicTours = await request('/tours/public');
   assert.equal(publicTours.status, 200);

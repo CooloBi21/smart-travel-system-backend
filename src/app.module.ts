@@ -18,6 +18,7 @@ import { AiModule } from './ai/ai.module';
 import { ChatbotModule } from './chatbot/chatbot.module';
 import { ReviewsModule } from './reviews/reviews.module';
 import { PlatformSettingsModule } from './platform-settings/platform-settings.module';
+import { FavoritesModule } from './favorites/favorites.module';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { PlatformSettingsModule } from './platform-settings/platform-settings.mo
     ChatbotModule,
     ReviewsModule,
     PlatformSettingsModule,
+    FavoritesModule,
   ],
 })
 export class AppModule {}
