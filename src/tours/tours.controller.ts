@@ -6,6 +6,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -16,6 +17,9 @@ import { ActiveCompanyGuard } from '../companies/guards/active-company.guard';
 import { CompanyRecord } from '../companies/repositories/companies.repository';
 import { CreateTourDto } from './dto/create-tour.dto';
 import { UpdateTourDto } from './dto/update-tour.dto';
+import { ReplaceTourItineraryDto } from './dto/replace-tour-itinerary.dto';
+import { ReplaceTourServicesDto } from './dto/replace-tour-services.dto';
+import { ReplaceTourImagesDto } from './dto/replace-tour-images.dto';
 import { ToursService } from './tours.service';
 
 @Controller('tours')
@@ -38,6 +42,36 @@ export class ToursController {
       companySlug,
       tourSlug,
     );
+  }
+
+  @Get('public/:companySlug/:tourSlug/itinerary')
+  getPublishedTourItinerary(
+    @Param('companySlug') companySlug: string,
+    @Param('tourSlug') tourSlug: string,
+  ) {
+    return this.toursService.getPublishedTourItinerary(
+      companySlug,
+      tourSlug,
+    );
+  }
+
+  @Get('public/:companySlug/:tourSlug/services')
+  getPublishedTourServices(
+    @Param('companySlug') companySlug: string,
+    @Param('tourSlug') tourSlug: string,
+  ) {
+    return this.toursService.getPublishedTourServices(
+      companySlug,
+      tourSlug,
+    );
+  }
+
+  @Get('public/:companySlug/:tourSlug/images')
+  getPublishedTourImages(
+    @Param('companySlug') companySlug: string,
+    @Param('tourSlug') tourSlug: string,
+  ) {
+    return this.toursService.getPublishedTourImages(companySlug, tourSlug);
   }
 
   @Post()
@@ -85,6 +119,93 @@ export class ToursController {
       company,
       tourId,
     );
+  }
+
+  @Get('mine/:id/itinerary')
+  @UseGuards(
+    JwtAuthGuard,
+    RolesGuard,
+    ActiveCompanyGuard,
+  )
+  @Roles('COMPANY_ADMIN')
+  getMyTourItinerary(
+    @CurrentCompany() company: CompanyRecord,
+    @Param('id', ParseIntPipe) tourId: number,
+  ) {
+    return this.toursService.getMyTourItinerary(company, tourId);
+  }
+
+  @Put('mine/:id/itinerary')
+  @UseGuards(
+    JwtAuthGuard,
+    RolesGuard,
+    ActiveCompanyGuard,
+  )
+  @Roles('COMPANY_ADMIN')
+  replaceMyTourItinerary(
+    @CurrentCompany() company: CompanyRecord,
+    @Param('id', ParseIntPipe) tourId: number,
+    @Body() dto: ReplaceTourItineraryDto,
+  ) {
+    return this.toursService.replaceMyTourItinerary(
+      company,
+      tourId,
+      dto,
+    );
+  }
+
+  @Get('mine/:id/services')
+  @UseGuards(
+    JwtAuthGuard,
+    RolesGuard,
+    ActiveCompanyGuard,
+  )
+  @Roles('COMPANY_ADMIN')
+  getMyTourServices(
+    @CurrentCompany() company: CompanyRecord,
+    @Param('id', ParseIntPipe) tourId: number,
+  ) {
+    return this.toursService.getMyTourServices(company, tourId);
+  }
+
+  @Put('mine/:id/services')
+  @UseGuards(
+    JwtAuthGuard,
+    RolesGuard,
+    ActiveCompanyGuard,
+  )
+  @Roles('COMPANY_ADMIN')
+  replaceMyTourServices(
+    @CurrentCompany() company: CompanyRecord,
+    @Param('id', ParseIntPipe) tourId: number,
+    @Body() dto: ReplaceTourServicesDto,
+  ) {
+    return this.toursService.replaceMyTourServices(
+      company,
+      tourId,
+      dto,
+    );
+  }
+
+  @Get('mine/:id/images')
+  @UseGuards(JwtAuthGuard, RolesGuard, ActiveCompanyGuard)
+  @Roles('COMPANY_ADMIN')
+  getMyTourImages(
+    @CurrentCompany() company: CompanyRecord,
+    @Param('id', ParseIntPipe) tourId: number,
+  ) {
+    return this.toursService.getMyTourImages(company, tourId);
+  }
+
+  @Put('mine/:id/images')
+  @UseGuards(JwtAuthGuard, RolesGuard, ActiveCompanyGuard)
+  @Roles('COMPANY_ADMIN')
+  replaceMyTourImages(
+    @CurrentCompany() company: CompanyRecord,
+    @Param('id', ParseIntPipe) tourId: number,
+    @Body() dto: ReplaceTourImagesDto,
+  ) {
+    return this.toursService.replaceMyTourImages(company, tourId, dto);
   }
 
   @Patch('mine/:id')

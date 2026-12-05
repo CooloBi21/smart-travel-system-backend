@@ -14,6 +14,12 @@ export class AnalyticsRepository {
       completed_bookings: string;
       cancelled_bookings: string;
       total_revenue: string | null;
+      total_booking_value: string | null;
+      successful_payment_count: string;
+      simulated_success_count: string;
+      simulated_success_amount: string | null;
+      vnpay_success_count: string;
+      vnpay_success_amount: string | null;
       total_tours: string;
       published_tours: string;
       total_companies: string;
@@ -21,6 +27,15 @@ export class AnalyticsRepository {
       total_customers: string;
     }>(
       `
+        WITH successful_payments AS (
+          SELECT DISTINCT ON (p.booking_id)
+            p.booking_id,
+            p.amount,
+            p.payment_method
+          FROM public.payments p
+          WHERE p.status = 'SUCCESS'
+          ORDER BY p.booking_id, p.paid_at DESC NULLS LAST, p.id DESC
+        )
         SELECT
           (
             SELECT COUNT(*)
@@ -46,18 +61,43 @@ export class AnalyticsRepository {
           ) AS cancelled_bookings,
 
           (
-            SELECT COALESCE(
-              SUM(
-                b.guest_count * b.unit_price
-              ),
-              0
-            )
-            FROM bookings b
-            WHERE b.status IN (
-              'CONFIRMED',
-              'COMPLETED'
-            )
+            SELECT COALESCE(SUM(b.guest_count * b.unit_price), 0)
+            FROM public.bookings b
+          ) AS total_booking_value,
+
+          (
+            SELECT COUNT(*)
+            FROM successful_payments
+          ) AS successful_payment_count,
+
+          (
+            SELECT COALESCE(SUM(p.amount), 0)
+            FROM successful_payments p
           ) AS total_revenue,
+
+          (
+            SELECT COUNT(*)
+            FROM successful_payments p
+            WHERE p.payment_method = 'SIMULATED'
+          ) AS simulated_success_count,
+
+          (
+            SELECT COALESCE(SUM(p.amount), 0)
+            FROM successful_payments p
+            WHERE p.payment_method = 'SIMULATED'
+          ) AS simulated_success_amount,
+
+          (
+            SELECT COUNT(*)
+            FROM successful_payments p
+            WHERE p.payment_method = 'VNPAY'
+          ) AS vnpay_success_count,
+
+          (
+            SELECT COALESCE(SUM(p.amount), 0)
+            FROM successful_payments p
+            WHERE p.payment_method = 'VNPAY'
+          ) AS vnpay_success_amount,
 
           (
             SELECT COUNT(*)
@@ -154,6 +194,223 @@ export class AnalyticsRepository {
           created_at
         )
       `,
+    );
+
+    return result.rows;
+  }
+
+  async getCompanyOverview(companyId: number) {
+    const result = await this.databaseService.query<{
+      total_bookings: string;
+      confirmed_bookings: string;
+      completed_bookings: string;
+      cancelled_bookings: string;
+      total_revenue: string | null;
+      total_booking_value: string | null;
+      successful_payment_count: string;
+      pending_unpaid_bookings: string;
+      total_tours: string;
+      published_tours: string;
+    }>(
+      `
+        SELECT
+          (
+            SELECT COUNT(*)
+            FROM public.bookings b
+            INNER JOIN public.tour_departures td
+              ON td.id = b.tour_departure_id
+            INNER JOIN public.tours t
+              ON t.id = td.tour_id
+            WHERE t.company_id = $1
+          ) AS total_bookings,
+
+          (
+            SELECT COUNT(*)
+            FROM public.bookings b
+            INNER JOIN public.tour_departures td
+              ON td.id = b.tour_departure_id
+            INNER JOIN public.tours t
+              ON t.id = td.tour_id
+            WHERE t.company_id = $1
+              AND b.status = 'CONFIRMED'
+          ) AS confirmed_bookings,
+
+          (
+            SELECT COUNT(*)
+            FROM public.bookings b
+            INNER JOIN public.tour_departures td
+              ON td.id = b.tour_departure_id
+            INNER JOIN public.tours t
+              ON t.id = td.tour_id
+            WHERE t.company_id = $1
+              AND b.status = 'COMPLETED'
+          ) AS completed_bookings,
+
+          (
+            SELECT COUNT(*)
+            FROM public.bookings b
+            INNER JOIN public.tour_departures td
+              ON td.id = b.tour_departure_id
+            INNER JOIN public.tours t
+              ON t.id = td.tour_id
+            WHERE t.company_id = $1
+              AND b.status = 'CANCELLED'
+          ) AS cancelled_bookings,
+
+          (
+            SELECT COALESCE(SUM(b.guest_count * b.unit_price), 0)
+            FROM public.bookings b
+            INNER JOIN public.tour_departures td
+              ON td.id = b.tour_departure_id
+            INNER JOIN public.tours t
+              ON t.id = td.tour_id
+            WHERE t.company_id = $1
+          ) AS total_booking_value,
+
+          (
+            SELECT COALESCE(SUM(p.amount), 0)
+            FROM public.payments p
+            INNER JOIN public.bookings b
+              ON b.id = p.booking_id
+            INNER JOIN public.tour_departures td
+              ON td.id = b.tour_departure_id
+            INNER JOIN public.tours t
+              ON t.id = td.tour_id
+            WHERE t.company_id = $1
+              AND p.status = 'SUCCESS'
+          ) AS total_revenue,
+
+          (
+            SELECT COUNT(*)
+            FROM public.payments p
+            INNER JOIN public.bookings b ON b.id = p.booking_id
+            INNER JOIN public.tour_departures td
+              ON td.id = b.tour_departure_id
+            INNER JOIN public.tours t ON t.id = td.tour_id
+            WHERE t.company_id = $1
+              AND p.status = 'SUCCESS'
+          ) AS successful_payment_count,
+
+          (
+            SELECT COUNT(*)
+            FROM public.bookings b
+            INNER JOIN public.tour_departures td
+              ON td.id = b.tour_departure_id
+            INNER JOIN public.tours t ON t.id = td.tour_id
+            WHERE t.company_id = $1
+              AND b.status = 'PENDING'
+              AND NOT EXISTS (
+                SELECT 1 FROM public.payments p
+                WHERE p.booking_id = b.id
+                  AND p.status = 'SUCCESS'
+              )
+          ) AS pending_unpaid_bookings,
+
+          (
+            SELECT COUNT(*)
+            FROM public.tours t
+            WHERE t.company_id = $1
+          ) AS total_tours,
+
+          (
+            SELECT COUNT(*)
+            FROM public.tours t
+            WHERE t.company_id = $1
+              AND t.status = 'PUBLISHED'
+          ) AS published_tours
+      `,
+      [companyId],
+    );
+
+    return result.rows[0];
+  }
+
+  async getCompanyBookingStatusStatistics(companyId: number) {
+    const result = await this.databaseService.query<{
+      status: string;
+      booking_count: string;
+    }>(
+      `
+        SELECT
+          b.status,
+          COUNT(*) AS booking_count
+        FROM public.bookings b
+        INNER JOIN public.tour_departures td
+          ON td.id = b.tour_departure_id
+        INNER JOIN public.tours t
+          ON t.id = td.tour_id
+        WHERE t.company_id = $1
+        GROUP BY b.status
+        ORDER BY b.status
+      `,
+      [companyId],
+    );
+
+    return result.rows;
+  }
+
+  async getCompanyMonthlyBookings(companyId: number) {
+    const result = await this.databaseService.query<{
+      month: string;
+      booking_count: string;
+      revenue: string | null;
+    }>(
+      `
+        WITH monthly_bookings AS (
+          SELECT
+            DATE_TRUNC(
+              'month',
+              b.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh'
+            ) AS month,
+            COUNT(*) AS booking_count
+          FROM public.bookings b
+          INNER JOIN public.tour_departures td
+            ON td.id = b.tour_departure_id
+          INNER JOIN public.tours t
+            ON t.id = td.tour_id
+          WHERE t.company_id = $1
+          GROUP BY DATE_TRUNC(
+            'month',
+            b.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh'
+          )
+        ),
+
+        monthly_revenue AS (
+          SELECT
+            DATE_TRUNC(
+              'month',
+              p.paid_at AT TIME ZONE 'Asia/Ho_Chi_Minh'
+            ) AS month,
+            SUM(p.amount) AS revenue
+          FROM public.payments p
+          INNER JOIN public.bookings b
+            ON b.id = p.booking_id
+          INNER JOIN public.tour_departures td
+            ON td.id = b.tour_departure_id
+          INNER JOIN public.tours t
+            ON t.id = td.tour_id
+          WHERE t.company_id = $1
+            AND p.status = 'SUCCESS'
+            AND p.paid_at IS NOT NULL
+          GROUP BY DATE_TRUNC(
+            'month',
+            p.paid_at AT TIME ZONE 'Asia/Ho_Chi_Minh'
+          )
+        )
+
+        SELECT
+          TO_CHAR(
+            COALESCE(mb.month, mr.month),
+            'YYYY-MM'
+          ) AS month,
+          COALESCE(mb.booking_count, 0) AS booking_count,
+          COALESCE(mr.revenue, 0) AS revenue
+        FROM monthly_bookings mb
+        FULL OUTER JOIN monthly_revenue mr
+          ON mb.month = mr.month
+        ORDER BY COALESCE(mb.month, mr.month)
+      `,
+      [companyId],
     );
 
     return result.rows;

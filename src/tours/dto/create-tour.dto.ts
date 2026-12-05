@@ -1,9 +1,11 @@
+import { Transform } from 'class-transformer';
 import {
   IsIn,
   IsInt,
   IsOptional,
   IsString,
   Matches,
+  MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
@@ -25,11 +27,21 @@ export class CreateTourDto {
   categoryId!: number;
 
   @IsString()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
   @MinLength(2)
+  @MaxLength(255)
   title!: string;
 
   @IsString()
+  @Transform(({ value }) =>
+    typeof value === 'string'
+      ? value.trim().toLowerCase()
+      : value,
+  )
   @MinLength(2)
+  @MaxLength(200)
   @Matches(
     /^[a-z0-9]+(-[a-z0-9]+)*$/,
     {

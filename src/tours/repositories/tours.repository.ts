@@ -36,6 +36,8 @@ export interface PublicTourRecord extends TourRecord {
   companySlug: string;
   destinationName: string;
   categoryCode: string;
+  primaryImageUrl: string | null;
+  minPrice?: number | null;
 }
 
 export interface CreateTourInput {
@@ -271,7 +273,25 @@ export class ToursRepository {
     companyId: number,
     input: UpdateTourInput,
   ): Promise<TourRecord | null> {
-    const result = await this.databaseService.query<{
+    return this.databaseService.withTransaction(async (client) => {
+      const lockedTour = await client.query<{
+        id: number;
+      }>(
+        `
+          SELECT id
+          FROM public.tours
+          WHERE id = $1
+            AND company_id = $2
+          FOR UPDATE
+        `,
+        [id, companyId],
+      );
+
+      if (!lockedTour.rows[0]) {
+        return null;
+      }
+
+      const result = await client.query<{
       id: number;
       company_id: number;
       destination_id: number;
@@ -286,9 +306,9 @@ export class ToursRepository {
       published_at: Date | null;
       created_at: Date;
       updated_at: Date;
-    }>(
-      `
-        UPDATE public.tours
+      }>(
+        `
+        UPDATE public.tours AS tour
         SET
           destination_id = $3,
           category_id = $4,
@@ -301,6 +321,16 @@ export class ToursRepository {
           updated_at = now()
         WHERE id = $1
           AND company_id = $2
+          AND (
+            tour.duration_days = $8
+            OR NOT EXISTS (
+              SELECT 1
+              FROM public.tour_departures td
+              INNER JOIN public.bookings b
+                ON b.tour_departure_id = td.id
+              WHERE td.tour_id = tour.id
+            )
+          )
         RETURNING
           id,
           company_id,
@@ -316,34 +346,36 @@ export class ToursRepository {
           published_at,
           created_at,
           updated_at
-      `,
-      [
-        id,
-        companyId,
-        input.destinationId,
-        input.categoryId,
-        input.title,
-        input.slug,
-        input.description,
-        input.durationDays,
-        input.travelStyle,
-        input.cancellationPolicy,
-      ],
-    );
+        `,
+        [
+          id,
+          companyId,
+          input.destinationId,
+          input.categoryId,
+          input.title,
+          input.slug,
+          input.description,
+          input.durationDays,
+          input.travelStyle,
+          input.cancellationPolicy,
+        ],
+      );
 
-    const tour = result.rows[0];
+      const tour = result.rows[0];
 
-    if (!tour) {
-      return null;
-    }
+      if (!tour) {
+        return null;
+      }
 
-    return this.mapTour(tour);
+      return this.mapTour(tour);
+    });
   }
 
   async updateStatusByIdAndCompanyId(
     id: number,
     companyId: number,
     status: TourStatus,
+    expectedStatus: TourStatus,
   ): Promise<TourRecord | null> {
     const result = await this.databaseService.query<{
       id: number;
@@ -362,7 +394,7 @@ export class ToursRepository {
       updated_at: Date;
     }>(
       `
-        UPDATE public.tours
+        UPDATE public.tours AS tour
         SET
           status = $3::varchar,
           published_at = CASE
@@ -371,8 +403,26 @@ export class ToursRepository {
             ELSE published_at
           END,
           updated_at = now()
-        WHERE id = $1
-          AND company_id = $2
+        WHERE tour.id = $1
+          AND tour.company_id = $2
+          AND tour.status = $4::varchar
+          AND (
+            $3::varchar <> 'PUBLISHED'
+            OR (
+              EXISTS (
+                SELECT 1
+                FROM public.destinations d
+                WHERE d.id = tour.destination_id
+                  AND d.status = 'ACTIVE'
+              )
+              AND EXISTS (
+                SELECT 1
+                FROM public.tour_categories tc
+                WHERE tc.id = tour.category_id
+                  AND tc.is_active = TRUE
+              )
+            )
+          )
         RETURNING
           id,
           company_id,
@@ -393,6 +443,7 @@ export class ToursRepository {
         id,
         companyId,
         status,
+        expectedStatus,
       ],
     );
 
@@ -425,6 +476,8 @@ export class ToursRepository {
       company_slug: string;
       destination_name: string;
       category_code: string;
+      primary_image_url: string | null;
+      min_price: string | null;
     }>(
       `
         SELECT
@@ -445,7 +498,9 @@ export class ToursRepository {
           c.name AS company_name,
           c.slug AS company_slug,
           d.name AS destination_name,
-          tc.code AS category_code
+          tc.code AS category_code,
+          primary_image.image_url AS primary_image_url,
+          bookable_departure.min_price
         FROM public.tours t
         INNER JOIN public.companies c
           ON c.id = t.company_id
@@ -453,6 +508,27 @@ export class ToursRepository {
           ON d.id = t.destination_id
         INNER JOIN public.tour_categories tc
           ON tc.id = t.category_id
+        LEFT JOIN LATERAL (
+          SELECT ti.image_url
+          FROM public.tour_images ti
+          WHERE ti.tour_id = t.id
+          ORDER BY ti.is_primary DESC, ti.sort_order ASC, ti.id ASC
+          LIMIT 1
+        ) primary_image ON TRUE
+        LEFT JOIN LATERAL (
+          SELECT MIN(td.price_per_person) AS min_price
+          FROM public.tour_departures td
+          WHERE td.tour_id = t.id
+            AND td.status = 'SCHEDULED'
+            AND td.departure_date >
+              (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+            AND td.capacity > COALESCE((
+              SELECT SUM(b.guest_count)
+              FROM public.bookings b
+              WHERE b.tour_departure_id = td.id
+                AND b.status IN ('PENDING', 'CONFIRMED')
+            ), 0)
+        ) bookable_departure ON TRUE
         WHERE t.status = 'PUBLISHED'
           AND c.status = 'ACTIVE'
         ORDER BY t.published_at DESC, t.id DESC
@@ -465,6 +541,10 @@ export class ToursRepository {
       companySlug: row.company_slug,
       destinationName: row.destination_name,
       categoryCode: row.category_code,
+      primaryImageUrl: row.primary_image_url,
+      minPrice: row.min_price === null
+        ? null
+        : Number(row.min_price),
     }));
   }
 
@@ -491,6 +571,7 @@ export class ToursRepository {
       company_slug: string;
       destination_name: string;
       category_code: string;
+      primary_image_url: string | null;
     }>(
       `
         SELECT
@@ -511,7 +592,8 @@ export class ToursRepository {
           c.name AS company_name,
           c.slug AS company_slug,
           d.name AS destination_name,
-          tc.code AS category_code
+          tc.code AS category_code,
+          primary_image.image_url AS primary_image_url
         FROM public.tours t
         INNER JOIN public.companies c
           ON c.id = t.company_id
@@ -519,6 +601,13 @@ export class ToursRepository {
           ON d.id = t.destination_id
         INNER JOIN public.tour_categories tc
           ON tc.id = t.category_id
+        LEFT JOIN LATERAL (
+          SELECT ti.image_url
+          FROM public.tour_images ti
+          WHERE ti.tour_id = t.id
+          ORDER BY ti.is_primary DESC, ti.sort_order ASC, ti.id ASC
+          LIMIT 1
+        ) primary_image ON TRUE
         WHERE c.slug = $1
           AND t.slug = $2
           AND c.status = 'ACTIVE'
@@ -543,6 +632,7 @@ export class ToursRepository {
       companySlug: tour.company_slug,
       destinationName: tour.destination_name,
       categoryCode: tour.category_code,
+      primaryImageUrl: tour.primary_image_url,
     };
   }
 

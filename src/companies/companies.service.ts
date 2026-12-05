@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { AuthenticatedUser } from '../auth/interfaces/auth-user.interface';
 import { CreateCompanyDto } from './dto/create-company.dto';
+import { UpdateCompanyProfileDto } from './dto/update-company-profile.dto';
 import {
   CompaniesRepository,
   CompanyRecord,
@@ -118,6 +119,68 @@ export class CompaniesService {
     return company;
   }
 
+  async updateMyCompany(
+    user: AuthenticatedUser,
+    dto: UpdateCompanyProfileDto,
+  ): Promise<CompanyRecord> {
+    if (user.roleCode !== 'COMPANY_ADMIN') {
+      throw new ForbiddenException(
+        'Only COMPANY_ADMIN can update a company profile.',
+      );
+    }
+
+    if (
+      dto.name === undefined &&
+      dto.description === undefined &&
+      dto.logoUrl === undefined &&
+      dto.contactEmail === undefined &&
+      dto.contactPhone === undefined
+    ) {
+      throw new BadRequestException(
+        'At least one editable profile field is required.',
+      );
+    }
+
+    const name = dto.name?.trim();
+    if (dto.name !== undefined && (!name || name.length < 2)) {
+      throw new BadRequestException(
+        'Company name must contain at least 2 characters.',
+      );
+    }
+
+    const updatedCompany =
+      await this.companiesRepository.updateProfileByAccountUserId(
+        user.id,
+        {
+          name,
+          description:
+            dto.description === undefined
+              ? undefined
+              : dto.description.trim() || null,
+          logoUrl:
+            dto.logoUrl === undefined
+              ? undefined
+              : dto.logoUrl.trim() || null,
+          contactEmail:
+            dto.contactEmail === undefined
+              ? undefined
+              : dto.contactEmail.trim().toLowerCase() || null,
+          contactPhone:
+            dto.contactPhone === undefined
+              ? undefined
+              : dto.contactPhone.trim() || null,
+        },
+      );
+
+    if (!updatedCompany) {
+      throw new ConflictException(
+        'Company status changed before the profile update was applied.',
+      );
+    }
+
+    return updatedCompany;
+  }
+
   async approveCompany(
     user: AuthenticatedUser,
     companyId: number,
@@ -147,11 +210,60 @@ export class CompaniesService {
       await this.companiesRepository.updateStatus(
         company.id,
         'ACTIVE',
+        'PENDING',
       );
 
     if (!updatedCompany) {
+      throw new BadRequestException(
+        'Trạng thái doanh nghiệp đã thay đổi. Vui lòng tải lại danh sách và thử lại.',
+      );
+    }
+
+    return updatedCompany;
+  }
+
+  async updateCompanyStatus(
+    user: AuthenticatedUser,
+    companyId: number,
+    targetStatus: 'ACTIVE' | 'SUSPENDED',
+  ): Promise<CompanyRecord> {
+    if (user.roleCode !== 'PLATFORM_ADMIN') {
+      throw new ForbiddenException(
+        'Chỉ PLATFORM_ADMIN mới được thay đổi trạng thái doanh nghiệp.',
+      );
+    }
+
+    const company =
+      await this.companiesRepository.findById(companyId);
+
+    if (!company) {
       throw new NotFoundException(
         'Không tìm thấy doanh nghiệp.',
+      );
+    }
+
+    const isValidTransition =
+      (company.status === 'ACTIVE' &&
+        targetStatus === 'SUSPENDED') ||
+      (company.status === 'SUSPENDED' &&
+        targetStatus === 'ACTIVE');
+
+    if (!isValidTransition) {
+      throw new BadRequestException(
+        'Chỉ được tạm ngưng doanh nghiệp đang ACTIVE hoặc kích hoạt lại doanh nghiệp đang SUSPENDED.',
+      );
+    }
+
+    const updatedCompany =
+      await this.companiesRepository.updateStatus(
+        company.id,
+        targetStatus,
+        company.status,
+      );
+
+    if (!updatedCompany) {
+      throw new BadRequestException(
+        'Trạng thái doanh nghiệp đã thay đổi. Vui lòng tải lại danh sách và thử lại.',
       );
     }
 

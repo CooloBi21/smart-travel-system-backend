@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { AiService } from '../ai/ai.service';
@@ -15,6 +16,9 @@ import { UpdateReviewDto } from './dto/update-review.dto';
 
 @Injectable()
 export class ReviewsService {
+  private readonly logger = new Logger(ReviewsService.name);
+  private readonly sentimentTimeoutMs = 5000;
+
   constructor(
     private readonly reviewsRepository: ReviewsRepository,
     private readonly bookingsRepository: BookingsRepository,
@@ -61,33 +65,26 @@ export class ReviewsService {
       );
     }
 
-    const review =
-      await this.reviewsRepository.create(
+    let review: ReviewRecord;
+
+    try {
+      review = await this.reviewsRepository.create(
         dto.bookingId,
+        userId,
         dto.rating,
-        dto.comment.trim(),
+        dto.comment,
       );
+    } catch (error) {
+      if (this.isUniqueViolation(error)) {
+        throw new ConflictException(
+          'This booking has already been reviewed.',
+        );
+      }
 
-    const sentiment =
-      await this.aiService.analyzeSentiment({
-        text: review.comment,
-      });
-
-    const analyzedReview =
-      await this.reviewsRepository.updateSentiment(
-        review.id,
-        sentiment.label,
-        sentiment.confidence,
-        sentiment.modelVersion,
-      );
-
-    if (!analyzedReview) {
-      throw new NotFoundException(
-        'Review was created but sentiment analysis could not update the review.',
-      );
+      throw error;
     }
 
-    return analyzedReview;
+    return this.analyzePersistedReview(review);
   }
 
   async getMyReviews(
@@ -98,6 +95,51 @@ export class ReviewsService {
     return this.reviewsRepository.findByUserId(
       userId,
     );
+  }
+
+  async getCompanyReviews(companyId: number) {
+    if (
+      !Number.isInteger(companyId) ||
+      companyId <= 0
+    ) {
+      throw new BadRequestException(
+        'Authenticated company is invalid.',
+      );
+    }
+
+    const reviews =
+      await this.reviewsRepository.findByCompanyId(
+        companyId,
+      );
+
+    const ratingDistribution: Record<number, number> = {
+      1: 0,
+      2: 0,
+      3: 0,
+      4: 0,
+      5: 0,
+    };
+
+    let totalRating = 0;
+
+    for (const review of reviews) {
+      totalRating += review.rating;
+      ratingDistribution[review.rating] += 1;
+    }
+
+    return {
+      items: reviews,
+      summary: {
+        totalReviews: reviews.length,
+        averageRating:
+          reviews.length > 0
+            ? Number(
+                (totalRating / reviews.length).toFixed(1),
+              )
+            : 0,
+        ratingDistribution,
+      },
+    };
   }
 
   async getMyReviewById(
@@ -145,8 +187,9 @@ export class ReviewsService {
     const updatedReview =
       await this.reviewsRepository.update(
         reviewId,
+        userId,
         dto.rating,
-        dto.comment.trim(),
+        dto.comment,
       );
 
     if (!updatedReview) {
@@ -155,7 +198,65 @@ export class ReviewsService {
       );
     }
 
-    return updatedReview;
+    return this.analyzePersistedReview(updatedReview);
+  }
+
+  private async analyzePersistedReview(
+    review: ReviewRecord,
+  ): Promise<ReviewRecord> {
+    try {
+      const sentiment = await this.withSentimentTimeout(
+        this.aiService.analyzeSentiment({
+          text: review.comment,
+        }),
+      );
+
+      return (
+        (await this.reviewsRepository.updateSentiment(
+          review.id,
+          sentiment.label,
+          sentiment.confidence,
+          sentiment.modelVersion,
+          review.comment,
+        )) ?? review
+      );
+    } catch (error) {
+      const reason =
+        error instanceof Error
+          ? error.name
+          : 'UnknownError';
+
+      this.logger.warn(
+        `Sentiment analysis skipped for review ${review.id}: ${reason}`,
+      );
+
+      return review;
+    }
+  }
+
+  private async withSentimentTimeout<T>(
+    operation: Promise<T>,
+  ): Promise<T> {
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+    try {
+      const timeout = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(
+          () => {
+            const error = new Error('Sentiment analysis timed out.');
+            error.name = 'SentimentTimeoutError';
+            reject(error);
+          },
+          this.sentimentTimeoutMs,
+        );
+      });
+
+      return await Promise.race([operation, timeout]);
+    } finally {
+      if (timeoutId !== undefined) {
+        clearTimeout(timeoutId);
+      }
+    }
   }
 
   private validateUserId(userId: number): void {
@@ -181,5 +282,13 @@ export class ReviewsService {
         `Invalid ${fieldName}.`,
       );
     }
+  }
+
+  private isUniqueViolation(error: unknown): boolean {
+    return (
+      typeof error === 'object' &&
+      error !== null &&
+      (error as { code?: unknown }).code === '23505'
+    );
   }
 }

@@ -82,6 +82,7 @@ export class DeparturesService {
     input: CreateDepartureInput,
   ) {
     await this.ensureTourBelongsToCompany(company.id, tourId);
+    this.assertFutureDepartureDate(input.departureDate);
 
     const existing =
       await this.departuresRepository.findByTourAndDate(
@@ -131,6 +132,10 @@ export class DeparturesService {
       );
     }
 
+    if (input.departureDate !== undefined) {
+      this.assertFutureDepartureDate(input.departureDate);
+    }
+
     if (
       input.departureDate !== undefined &&
       input.departureDate !== existing.departureDate
@@ -162,6 +167,18 @@ export class DeparturesService {
       if (!updateResult.departure) {
         throw new NotFoundException(
           'Không tìm thấy ngày khởi hành.',
+        );
+      }
+
+      if (updateResult.terminalStatus) {
+        throw new ConflictException(
+          `Cannot edit a departure with status ${updateResult.terminalStatus}.`,
+        );
+      }
+
+      if (updateResult.dateChangeBlocked) {
+        throw new ConflictException(
+          'Cannot change the departure date after booking history exists.',
         );
       }
 
@@ -223,11 +240,45 @@ export class DeparturesService {
       );
     }
 
-    return this.departuresRepository.updateStatus(
+    if (
+      status === 'CANCELLED' &&
+      (await this.departuresRepository.hasBookings(
+        departureId,
+        tourId,
+      ))
+    ) {
+      throw new ConflictException(
+        'Cannot cancel a departure with booking history until a reschedule/refund workflow is available.',
+      );
+    }
+
+    if (
+      status === 'COMPLETED' &&
+      !(await this.departuresRepository.canComplete(
+        departureId,
+        tourId,
+      ))
+    ) {
+      throw new ConflictException(
+        'A departure can only be completed after the tour has ended.',
+      );
+    }
+
+    const updatedDeparture =
+      await this.departuresRepository.updateStatus(
       departureId,
       tourId,
       status,
+      existing.status,
     );
+
+    if (!updatedDeparture) {
+      throw new ConflictException(
+        'Departure status changed before the update could be applied.',
+      );
+    }
+
+    return updatedDeparture;
   }
 
   async deleteDeparture(
@@ -246,6 +297,17 @@ export class DeparturesService {
     if (!existing) {
       throw new NotFoundException(
         'Không tìm thấy ngày khởi hành.',
+      );
+    }
+
+    if (
+      await this.departuresRepository.hasBookings(
+        departureId,
+        tourId,
+      )
+    ) {
+      throw new ConflictException(
+        'Cannot delete a departure that has booking history.',
       );
     }
 
@@ -280,6 +342,21 @@ export class DeparturesService {
     if (!tour) {
       throw new NotFoundException(
         'Không tìm thấy tour trong doanh nghiệp hiện tại.',
+      );
+    }
+  }
+
+  private assertFutureDepartureDate(departureDate: string): void {
+    const todayInVietnam = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+
+    if (departureDate <= todayInVietnam) {
+      throw new BadRequestException(
+        'Departure date must be in the future.',
       );
     }
   }

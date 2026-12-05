@@ -15,6 +15,8 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { CompaniesService } from './companies.service';
 import { CreateCompanyDto } from './dto/create-company.dto';
+import { UpdateCompanyStatusDto } from './dto/update-company-status.dto';
+import { UpdateCompanyProfileDto } from './dto/update-company-profile.dto';
 import { CurrentCompany } from './decorators/current-company.decorator';
 import { ActiveCompanyGuard } from './guards/active-company.guard';
 import { CompanyRecord } from './repositories/companies.repository';
@@ -54,6 +56,23 @@ export class CompaniesController {
     return this.companiesService.getMyCompany(user);
   }
 
+  @Patch('me')
+  @UseGuards(
+    JwtAuthGuard,
+    RolesGuard,
+    ActiveCompanyGuard,
+  )
+  @Roles('COMPANY_ADMIN')
+  updateMyCompany(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateCompanyProfileDto,
+  ) {
+    return this.companiesService.updateMyCompany(
+      user,
+      dto,
+    );
+  }
+
   @Patch(':id/approve')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('PLATFORM_ADMIN')
@@ -64,6 +83,21 @@ export class CompaniesController {
     return this.companiesService.approveCompany(
       user,
       companyId,
+    );
+  }
+
+  @Patch(':id/status')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('PLATFORM_ADMIN')
+  updateCompanyStatus(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseIntPipe) companyId: number,
+    @Body() dto: UpdateCompanyStatusDto,
+  ) {
+    return this.companiesService.updateCompanyStatus(
+      user,
+      companyId,
+      dto.status,
     );
   }
 

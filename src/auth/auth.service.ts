@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -9,6 +10,9 @@ import * as bcrypt from 'bcryptjs';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
+import { UpdateCustomerProfileDto } from './dto/update-customer-profile.dto';
+import { AuthenticatedUser } from './interfaces/auth-user.interface';
 import { JwtPayload } from './interfaces/auth-user.interface';
 import {
   AuthUserRecord,
@@ -38,6 +42,12 @@ export class AuthService {
     const email = dto.email.trim().toLowerCase();
     const fullName = dto.fullName.trim();
     const phone = dto.phone?.trim() || null;
+
+    if (fullName.length < 2) {
+      throw new BadRequestException(
+        'Full name must contain at least 2 characters.',
+      );
+    }
 
     const existingUser =
       await this.usersRepository.findByEmail(email);
@@ -128,6 +138,103 @@ export class AuthService {
     }
 
     return this.toPublicUser(user);
+  }
+
+  async updateCustomerProfile(
+    authenticatedUser: AuthenticatedUser,
+    dto: UpdateCustomerProfileDto,
+  ) {
+    if (
+      dto.fullName === undefined &&
+      dto.phone === undefined &&
+      dto.avatarUrl === undefined
+    ) {
+      throw new BadRequestException(
+        'At least one editable profile field is required.',
+      );
+    }
+
+    if (
+      dto.fullName !== undefined &&
+      dto.fullName.trim().length < 2
+    ) {
+      throw new BadRequestException(
+        'Full name must contain at least 2 characters.',
+      );
+    }
+
+    const user = await this.usersRepository.updateCustomerProfile(
+      authenticatedUser.id,
+      {
+        fullName: dto.fullName?.trim(),
+        phone:
+          dto.phone === undefined ? undefined : dto.phone || null,
+        avatarUrl:
+          dto.avatarUrl === undefined ? undefined : dto.avatarUrl || null,
+      },
+    );
+
+    if (!user) {
+      throw new UnauthorizedException(
+        'Customer account is not available.',
+      );
+    }
+
+    return this.toPublicUser(user);
+  }
+
+  async changeCustomerPassword(
+    authenticatedUser: AuthenticatedUser,
+    dto: ChangePasswordDto,
+  ) {
+    const user = await this.usersRepository.findById(
+      authenticatedUser.id,
+    );
+
+    if (!user || !user.isActive || user.roleCode !== 'CUSTOMER') {
+      throw new UnauthorizedException(
+        'Customer account is not available.',
+      );
+    }
+
+    const currentPasswordMatches = await bcrypt.compare(
+      dto.currentPassword,
+      user.passwordHash,
+    );
+    if (!currentPasswordMatches) {
+      throw new UnauthorizedException(
+        'Current password is incorrect.',
+      );
+    }
+
+    const reusesCurrentPassword = await bcrypt.compare(
+      dto.newPassword,
+      user.passwordHash,
+    );
+    if (reusesCurrentPassword) {
+      throw new BadRequestException(
+        'New password must be different from the current password.',
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(
+      dto.newPassword,
+      AuthService.PASSWORD_ROUNDS,
+    );
+    const updated =
+      await this.usersRepository.updateCustomerPasswordHash(
+        user.id,
+        passwordHash,
+        user.passwordHash,
+      );
+
+    if (!updated) {
+      throw new ConflictException(
+        'Password changed concurrently. Please try again.',
+      );
+    }
+
+    return { message: 'Password changed successfully.' };
   }
 
   private async createAccessToken(

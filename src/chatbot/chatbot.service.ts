@@ -1,18 +1,117 @@
+
 import {
   BadRequestException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 
-import { AiService } from '../ai/ai.service';
+import { RecommendationService } from '../recommendation/recommendation.service';
+import { DeparturesRepository } from '../departures/repositories/departures.repository';
 
-import { ChatbotRepository } from './chatbot.repository';
+import {
+  ChatbotRepository,
+  ChatMessageRecord,
+} from './chatbot.repository';
+
+type ChatConstraints = {
+  budgetMin: number | null;
+  budgetMax: number | null;
+  durationMin: number | null;
+  durationMax: number | null;
+  travelKeywords: string[];
+  travelStyleLabel: string | null;
+  departureFrom: Date | null;
+  departureTo: Date | null;
+  departurePeriodLabel: string | null;
+};
+
+type ChatbotTour = {
+  tour: {
+    tourId: number;
+    title: string;
+    slug: string;
+    destinationName: string;
+    durationDays: number;
+    travelStyle: string;
+    categoryCode: string;
+    description: string | null;
+    itineraryText: string | null;
+    servicesText: string | null;
+    primaryImageUrl: string | null;
+    minPrice: number | null;
+  };
+  breakdown: {
+    finalScore: number;
+  };
+  reason: string;
+};
+
+const MAX_HISTORY_MESSAGES = 12;
+const MAX_RECOMMENDATIONS = 5;
+
+const TRAVEL_STYLE_GROUPS = [
+  {
+    label: 'Biển / resort / nghỉ dưỡng',
+    triggers: ['bien', 'resort', 'beach', 'nghi duong', 'dao'],
+    searchableTerms: [
+      'bien',
+      'resort',
+      'beach',
+      'nghi duong',
+      'dao',
+      'ven bien',
+    ],
+  },
+  {
+    label: 'Núi / trekking / khám phá thiên nhiên',
+    triggers: [
+      'trekking',
+      'leo nui',
+      'cam trai',
+      'camping',
+      'kham pha thien nhien',
+      'du lich nui',
+    ],
+    searchableTerms: [
+      'trekking',
+      'leo nui',
+      'cam trai',
+      'camping',
+      'nui',
+      'thien nhien',
+      'rung',
+    ],
+  },
+  {
+    label: 'Văn hóa / lịch sử',
+    triggers: ['van hoa', 'lich su', 'di tich', 'bao tang'],
+    searchableTerms: [
+      'van hoa',
+      'lich su',
+      'di tich',
+      'bao tang',
+      'kien truc',
+    ],
+  },
+  {
+    label: 'Ẩm thực',
+    triggers: ['am thuc', 'an uong', 'food tour', 'mon ngon'],
+    searchableTerms: [
+      'am thuc',
+      'an uong',
+      'food',
+      'mon ngon',
+      'dac san',
+    ],
+  },
+];
 
 @Injectable()
 export class ChatbotService {
   constructor(
-    private readonly aiService: AiService,
     private readonly chatbotRepository: ChatbotRepository,
+    private readonly recommendationService: RecommendationService,
+    private readonly departuresRepository: DeparturesRepository,
   ) {}
 
   async generateResponse(
@@ -28,9 +127,9 @@ export class ChatbotService {
       );
     }
 
-    let activeSessionId = sessionId;
+    let activeSessionId: number;
 
-    if (activeSessionId === undefined) {
+    if (sessionId === undefined) {
       const session =
         await this.chatbotRepository.createSession(userId);
 
@@ -38,7 +137,7 @@ export class ChatbotService {
     } else {
       const session =
         await this.chatbotRepository.findSessionByIdForUser(
-          activeSessionId,
+          sessionId,
           userId,
         );
 
@@ -47,6 +146,8 @@ export class ChatbotService {
           'Không tìm thấy cuộc hội thoại.',
         );
       }
+
+      activeSessionId = sessionId;
     }
 
     await this.chatbotRepository.saveMessage(
@@ -56,12 +157,208 @@ export class ChatbotService {
       null,
     );
 
-    const aiResult = await this.aiService.recommend({
-      interests: [normalizedMessage],
-    });
+    // Lấy lịch sử của đúng phiên hội thoại đã được xác thực theo userId.
+    const allMessages =
+      await this.chatbotRepository.getMessages(activeSessionId);
+
+    const recentMessages = allMessages.slice(
+      -MAX_HISTORY_MESSAGES,
+    );
+
+    // Các tiêu chí mới nhất trong hội thoại sẽ cập nhật tiêu chí cũ.
+    const constraints =
+      this.extractConstraints(recentMessages);
+
+    // Hàm này dùng hồ sơ sở thích, lịch sử tour, yêu thích
+    // và hành vi của khách hàng; không tạo recommendation run
+    // và không tính/lưu embedding trong mỗi lượt chat.
+    const personalizedResults =
+      await this.recommendationService
+        .generateChatbotRecommendations(userId, 30);
+
+    const tourIds = personalizedResults.map(
+      (item) => item.tour.tourId,
+    );
+
+    // Chỉ lấy lịch khởi hành thực tế còn chỗ.
+    const bookableDepartures =
+      tourIds.length > 0
+        ? await this.departuresRepository
+            .findBookableByTourIds(tourIds)
+        : [];
+
+    const departuresByTourId = new Map<
+      number,
+      typeof bookableDepartures
+    >();
+
+    for (const departure of bookableDepartures) {
+      const current =
+        departuresByTourId.get(departure.tourId) ?? [];
+
+      current.push(departure);
+
+      departuresByTourId.set(
+        departure.tourId,
+        current,
+      );
+    }
+
+    const recommendations = personalizedResults
+      .filter((item) => {
+        const tour = item.tour as ChatbotTour['tour'];
+
+        if (
+          constraints.durationMin !== null &&
+          tour.durationDays < constraints.durationMin
+        ) {
+          return false;
+        }
+
+        if (
+          constraints.durationMax !== null &&
+          tour.durationDays > constraints.durationMax
+        ) {
+          return false;
+        }
+
+        if (
+          !this.matchesTravelStyle(
+            tour,
+            constraints.travelKeywords,
+          )
+        ) {
+          return false;
+        }
+
+        return true;
+      })
+      .map((item) => {
+        const tour = item.tour as ChatbotTour['tour'];
+
+        const tourDepartures =
+          departuresByTourId.get(tour.tourId) ?? [];
+
+        const matchingDepartures = tourDepartures.filter(
+          (departure) => {
+            const departureDate = this.toDate(
+              departure.departureDate,
+            );
+
+            const price = Number(
+              departure.pricePerPerson,
+            );
+
+            if (
+              constraints.budgetMin !== null &&
+              price < constraints.budgetMin
+            ) {
+              return false;
+            }
+
+            if (
+              constraints.budgetMax !== null &&
+              price > constraints.budgetMax
+            ) {
+              return false;
+            }
+
+            if (
+              constraints.departureFrom !== null &&
+              departureDate < constraints.departureFrom
+            ) {
+              return false;
+            }
+
+            if (
+              constraints.departureTo !== null &&
+              departureDate > constraints.departureTo
+            ) {
+              return false;
+            }
+
+            return true;
+          },
+        );
+
+        if (matchingDepartures.length === 0) {
+          return null;
+        }
+
+        const sortedDepartures = [...matchingDepartures].sort(
+          (a, b) =>
+            this.toDate(a.departureDate).getTime() -
+            this.toDate(b.departureDate).getTime(),
+        );
+
+        const departureOptions = sortedDepartures
+          .slice(0, 3)
+          .map((departure) => {
+            const reservedSlots =
+              typeof departure.reservedSlots === 'number'
+                ? departure.reservedSlots
+                : null;
+
+            const availableSeats =
+              reservedSlots === null
+                ? null
+                : Math.max(
+                    0,
+                    Number(departure.capacity) -
+                      reservedSlots,
+                  );
+
+            return {
+              departureId: departure.id,
+              departureDate: this.toDate(
+                departure.departureDate,
+              ).toISOString(),
+              pricePerPerson: Number(
+                departure.pricePerPerson,
+              ),
+              availableSeats,
+            };
+          });
+
+        const lowestDeparturePrice = Math.min(
+          ...matchingDepartures.map((departure) =>
+            Number(departure.pricePerPerson),
+          ),
+        );
+
+        const additionalReasons =
+          this.buildConstraintReasons(constraints);
+
+        return {
+          tourId: tour.tourId,
+          title: tour.title,
+          slug: tour.slug,
+          destinationName: tour.destinationName,
+          durationDays: tour.durationDays,
+          travelStyle: tour.travelStyle,
+          imageUrl: tour.primaryImageUrl,
+          minPrice: lowestDeparturePrice,
+          reason: [
+            item.reason,
+            ...additionalReasons,
+          ]
+            .filter(Boolean)
+            .join(' '),
+          score: item.breakdown.finalScore,
+          departures: departureOptions,
+        };
+      })
+      .filter(
+        (
+          item,
+        ): item is NonNullable<typeof item> =>
+          item !== null,
+      )
+      .slice(0, MAX_RECOMMENDATIONS);
 
     const response = this.buildResponse(
-      aiResult.reasons,
+      recommendations,
+      constraints,
     );
 
     await this.chatbotRepository.saveMessage(
@@ -74,25 +371,423 @@ export class ChatbotService {
     return {
       sessionId: activeSessionId,
       message: response,
-      source: 'RULE_BASED',
-      score: aiResult.score,
+      source: 'PERSONALIZED_RECOMMENDATION_ENGINE',
+      recommendations,
+      appliedFilters: {
+        budgetMin: constraints.budgetMin,
+        budgetMax: constraints.budgetMax,
+        durationMin: constraints.durationMin,
+        durationMax: constraints.durationMax,
+        travelStyle: constraints.travelStyleLabel,
+        departurePeriod: constraints.departurePeriodLabel,
+      },
       generatedAt: new Date().toISOString(),
     };
   }
 
-  private buildResponse(
-    reasons: string[],
-  ): string {
-    if (reasons.length === 0) {
-      return 'Tôi cần thêm thông tin về sở thích của bạn để đưa ra gợi ý phù hợp.';
+  private extractConstraints(
+    messages: ChatMessageRecord[],
+  ): ChatConstraints {
+    const constraints: ChatConstraints = {
+      budgetMin: null,
+      budgetMax: null,
+      durationMin: null,
+      durationMax: null,
+      travelKeywords: [],
+      travelStyleLabel: null,
+      departureFrom: null,
+      departureTo: null,
+      departurePeriodLabel: null,
+    };
+
+    for (const message of messages) {
+      if (message.senderType !== 'CUSTOMER') {
+        continue;
+      }
+
+      const text = this.normalizeText(
+        message.messageText,
+      );
+
+      const budget = this.parseBudget(text);
+
+      if (budget) {
+        constraints.budgetMin = budget.min;
+        constraints.budgetMax = budget.max;
+      }
+
+      const duration = this.parseDuration(text);
+
+      if (duration) {
+        constraints.durationMin = duration.min;
+        constraints.durationMax = duration.max;
+      }
+
+      const styleGroups = TRAVEL_STYLE_GROUPS.filter(
+        (group) =>
+          group.triggers.some((trigger) =>
+            text.includes(trigger),
+          ),
+      );
+
+      if (styleGroups.length > 0) {
+        constraints.travelKeywords = [
+          ...new Set(
+            styleGroups.flatMap(
+              (group) => group.searchableTerms,
+            ),
+          ),
+        ];
+
+        constraints.travelStyleLabel = styleGroups
+          .map((group) => group.label)
+          .join(' / ');
+      }
+
+      const dateWindow = this.parseDeparturePeriod(text);
+
+      if (dateWindow) {
+        constraints.departureFrom = dateWindow.from;
+        constraints.departureTo = dateWindow.to;
+        constraints.departurePeriodLabel =
+          dateWindow.label;
+      }
     }
 
-    return [
-      'Dựa trên thông tin bạn cung cấp, tôi có một số gợi ý:',
-      ...reasons.map(
-        (reason, index) =>
-          `${index + 1}. ${reason}`,
+    return constraints;
+  }
+
+  private parseBudget(
+    text: string,
+  ): { min: number | null; max: number | null } | null {
+    const rangeMatch = text.match(
+      /(\d+(?:[.,]\d+)?)\s*(?:-|–|—|den|toi)\s*(\d+(?:[.,]\d+)?)\s*(trieu|tr|m)\b/,
+    );
+
+    if (rangeMatch) {
+      const first = this.parseNumber(rangeMatch[1]);
+      const second = this.parseNumber(rangeMatch[2]);
+
+      return {
+        min: Math.min(first, second) * 1_000_000,
+        max: Math.max(first, second) * 1_000_000,
+      };
+    }
+
+    const singleMatch = text.match(
+      /(\d+(?:[.,]\d+)?)\s*(trieu|tr|m)\b/,
+    );
+
+    if (!singleMatch) {
+      return null;
+    }
+
+    const amount =
+      this.parseNumber(singleMatch[1]) * 1_000_000;
+
+    if (/\b(tu|tren|it nhat|toi thieu)\b/.test(text)) {
+      return {
+        min: amount,
+        max: null,
+      };
+    }
+
+    return {
+      min: null,
+      max: amount,
+    };
+  }
+
+  private parseDuration(
+    text: string,
+  ): { min: number; max: number } | null {
+    const rangeMatch = text.match(
+      /(\d+)\s*(?:-|–|—|den|toi)\s*(\d+)\s*ngay\b/,
+    );
+
+    if (rangeMatch) {
+      const first = Number(rangeMatch[1]);
+      const second = Number(rangeMatch[2]);
+
+      return {
+        min: Math.min(first, second),
+        max: Math.max(first, second),
+      };
+    }
+
+    const singleMatch = text.match(
+      /(\d+)\s*ngay\b/,
+    );
+
+    if (!singleMatch) {
+      return null;
+    }
+
+    const days = Number(singleMatch[1]);
+
+    return {
+      min: days,
+      max: days,
+    };
+  }
+
+  private parseDeparturePeriod(
+    text: string,
+  ): {
+    from: Date;
+    to: Date;
+    label: string;
+  } | null {
+    const isEndOfNextMonth =
+      text.includes('cuoi thang sau');
+
+    const isEndOfCurrentMonth =
+      text.includes('cuoi thang') ||
+      text.includes('thang nay');
+
+    if (
+      !isEndOfNextMonth &&
+      !isEndOfCurrentMonth
+    ) {
+      return null;
+    }
+
+    const todayParts = new Intl.DateTimeFormat(
+      'en-CA',
+      {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      },
+    ).formatToParts(new Date());
+
+    const year = Number(
+      todayParts.find((part) => part.type === 'year')?.value,
+    );
+
+    const month = Number(
+      todayParts.find((part) => part.type === 'month')?.value,
+    );
+
+    const day = Number(
+      todayParts.find((part) => part.type === 'day')?.value,
+    );
+
+    const targetMonthDate = new Date(
+      Date.UTC(
+        year,
+        month - 1 + (isEndOfNextMonth ? 1 : 0),
+        1,
       ),
-    ].join('\n');
+    );
+
+    const targetYear = targetMonthDate.getUTCFullYear();
+    const targetMonth = targetMonthDate.getUTCMonth() + 1;
+
+    const lastDay = new Date(
+      Date.UTC(targetYear, targetMonth, 0),
+    ).getUTCDate();
+
+    const fromDay = isEndOfNextMonth ? 1 : day;
+
+    const from = new Date(
+      `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(fromDay).padStart(2, '0')}T00:00:00+07:00`,
+    );
+
+    const to = new Date(
+      `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}T23:59:59.999+07:00`,
+    );
+
+    return {
+      from,
+      to,
+      label: isEndOfNextMonth
+        ? 'cuối tháng sau'
+        : 'từ hiện tại đến cuối tháng này',
+    };
+  }
+
+  private matchesTravelStyle(
+    tour: ChatbotTour['tour'],
+    keywords: string[],
+  ): boolean {
+    if (keywords.length === 0) {
+      return true;
+    }
+
+    const searchableText = this.normalizeText(
+      [
+        tour.title,
+        tour.destinationName,
+        tour.travelStyle,
+        tour.categoryCode,
+        tour.description ?? '',
+        tour.itineraryText ?? '',
+        tour.servicesText ?? '',
+      ].join(' '),
+    );
+
+    return keywords.some((keyword) =>
+      searchableText.includes(
+        this.normalizeText(keyword),
+      ),
+    );
+  }
+
+  private buildConstraintReasons(
+    constraints: ChatConstraints,
+  ): string[] {
+    const reasons: string[] = [];
+
+    if (
+      constraints.budgetMin !== null ||
+      constraints.budgetMax !== null
+    ) {
+      if (
+        constraints.budgetMin !== null &&
+        constraints.budgetMax !== null
+      ) {
+        reasons.push(
+          `Có lịch khởi hành trong ngân sách ${this.formatVnd(constraints.budgetMin)}–${this.formatVnd(constraints.budgetMax)} mỗi người.`,
+        );
+      } else if (constraints.budgetMax !== null) {
+        reasons.push(
+          `Có lịch khởi hành không vượt quá ${this.formatVnd(constraints.budgetMax)} mỗi người.`,
+        );
+      } else if (constraints.budgetMin !== null) {
+        reasons.push(
+          `Có lịch khởi hành từ ${this.formatVnd(constraints.budgetMin)} mỗi người.`,
+        );
+      }
+    }
+
+    if (
+      constraints.durationMin !== null &&
+      constraints.durationMax !== null
+    ) {
+      reasons.push(
+        `Thời lượng nằm trong khoảng ${constraints.durationMin}–${constraints.durationMax} ngày.`,
+      );
+    }
+
+    return reasons;
+  }
+
+  private buildResponse(
+    recommendations: Array<{
+      title: string;
+      destinationName: string;
+      durationDays: number;
+      minPrice: number;
+      reason: string;
+      departures: Array<{
+        departureDate: string;
+        pricePerPerson: number;
+      }>;
+    }>,
+    constraints: ChatConstraints,
+  ): string {
+    if (recommendations.length === 0) {
+      const filters: string[] = [];
+
+      if (
+        constraints.budgetMin !== null ||
+        constraints.budgetMax !== null
+      ) {
+        filters.push('ngân sách');
+      }
+
+      if (
+        constraints.durationMin !== null ||
+        constraints.durationMax !== null
+      ) {
+        filters.push('thời lượng');
+      }
+
+      if (constraints.travelStyleLabel) {
+        filters.push('loại hình du lịch');
+      }
+
+      if (constraints.departurePeriodLabel) {
+        filters.push('thời gian khởi hành');
+      }
+
+      if (filters.length === 0) {
+        return [
+          'Hiện tại mình chưa tìm thấy tour có lịch khởi hành còn chỗ để giới thiệu.',
+          'Bạn có thể cho mình biết thêm điểm đến, ngân sách hoặc thời gian dự kiến nhé.',
+        ].join(' ');
+      }
+
+      return [
+        `Hiện tại mình chưa tìm thấy tour có lịch khởi hành còn chỗ đáp ứng đồng thời các tiêu chí: ${filters.join(', ')}.`,
+        'Bạn có thể nới lỏng một tiêu chí, chẳng hạn tăng ngân sách hoặc thay đổi thời gian khởi hành, để mình tìm thêm lựa chọn nhé.',
+      ].join(' ');
+    }
+
+    const lines = [
+      'Mình đã đối chiếu yêu cầu hiện tại với hồ sơ sở thích và lịch sử du lịch của bạn, đồng thời kiểm tra lịch khởi hành còn chỗ.',
+      `Mình tìm được ${recommendations.length} lựa chọn phù hợp:`,
+      '',
+    ];
+
+    recommendations.forEach((tour, index) => {
+      const departureText = tour.departures
+        .map((departure) => {
+          const date = new Intl.DateTimeFormat(
+            'vi-VN',
+            {
+              timeZone: 'Asia/Ho_Chi_Minh',
+              day: '2-digit',
+              month: '2-digit',
+              year: 'numeric',
+            },
+          ).format(new Date(departure.departureDate));
+
+          return `${date} (${this.formatVnd(departure.pricePerPerson)}/người)`;
+        })
+        .join('; ');
+
+      lines.push(
+        `${index + 1}. ${tour.title}`,
+        `   Điểm đến: ${tour.destinationName}`,
+        `   Thời lượng: ${tour.durationDays} ngày`,
+        `   Giá theo lịch đang có: từ ${this.formatVnd(tour.minPrice)}/người`,
+        `   Lịch khởi hành: ${departureText}`,
+        `   Lý do gợi ý: ${tour.reason}`,
+        '',
+      );
+    });
+
+    lines.push(
+      'Bạn có thể chọn một tour để xem chi tiết trước khi quyết định đặt chỗ.',
+    );
+
+    return lines.join('\n');
+  }
+
+  private normalizeText(value: string): string {
+    return value
+      .toLocaleLowerCase('vi-VN')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  private parseNumber(value: string): number {
+    return Number(value.replace(',', '.'));
+  }
+
+  private formatVnd(value: number): string {
+    return `${new Intl.NumberFormat('vi-VN').format(value)}đ`;
+  }
+
+  private toDate(value: Date | string): Date {
+    return value instanceof Date
+      ? value
+      : new Date(value);
   }
 }

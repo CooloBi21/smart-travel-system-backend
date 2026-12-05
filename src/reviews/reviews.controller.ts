@@ -9,7 +9,11 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { RolesGuard } from '../auth/guards/roles.guard';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { CurrentCompany } from '../companies/decorators/current-company.decorator';
+import { ActiveCompanyGuard } from '../companies/guards/active-company.guard';
 import { ReviewsService } from './reviews.service';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { UpdateReviewDto } from './dto/update-review.dto';
@@ -22,6 +26,8 @@ export class ReviewsController {
   ) {}
 
   @Post()
+  @UseGuards(RolesGuard)
+  @Roles('CUSTOMER')
   async createReview(
     @Req() request: { user: { id: number } },
     @Body() dto: CreateReviewDto,
@@ -33,6 +39,8 @@ export class ReviewsController {
   }
 
   @Get('mine')
+  @UseGuards(RolesGuard)
+  @Roles('CUSTOMER')
   async getMyReviews(
     @Req() request: { user: { id: number } },
   ) {
@@ -41,7 +49,20 @@ export class ReviewsController {
     );
   }
 
+  @Get('company')
+  @UseGuards(RolesGuard, ActiveCompanyGuard)
+  @Roles('COMPANY_ADMIN')
+  async getCompanyReviews(
+    @CurrentCompany() company: { id: number },
+  ) {
+    return this.reviewsService.getCompanyReviews(
+      company.id,
+    );
+  }
+
   @Get('mine/:reviewId')
+  @UseGuards(RolesGuard)
+  @Roles('CUSTOMER')
   async getMyReviewById(
     @Req() request: { user: { id: number } },
     @Param('reviewId', ParseIntPipe) reviewId: number,
@@ -53,6 +74,8 @@ export class ReviewsController {
   }
 
   @Patch('mine/:reviewId')
+  @UseGuards(RolesGuard)
+  @Roles('CUSTOMER')
   async updateReview(
     @Req() request: { user: { id: number } },
     @Param('reviewId', ParseIntPipe) reviewId: number,

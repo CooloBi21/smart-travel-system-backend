@@ -15,12 +15,14 @@ export interface UserPreferenceRecord {
 
 export interface CompletedTourHistoryRecord {
   bookingId: number;
+  bookingStatus: 'CONFIRMED' | 'COMPLETED';
   tourId: number;
   destinationId: number;
   categoryId: number;
   durationDays: number;
   travelStyle: string;
   completedAt: string;
+  reviewRating: number | null;
 }
 
 export interface FavoriteRecord {
@@ -50,12 +52,20 @@ export interface CandidateTourRecord {
   title: string;
   slug: string;
   description: string | null;
+  itineraryText: string | null;
+  servicesText: string | null;
 
   durationDays: number;
   travelStyle: string;
   status: string;
 
   minPrice: number | null;
+  primaryImageUrl: string | null;
+  popularityCount: number;
+}
+
+export interface TourEmbeddingCacheRecord {
+  embedding: number[];
 }
 
 export interface CreateRecommendationRunData {
@@ -103,6 +113,66 @@ export class RecommendationRepository {
     return result.rows[0] ?? null;
   }
 
+  async upsertUserPreferences(
+    preference: UserPreferenceRecord,
+  ): Promise<UserPreferenceRecord | null> {
+    const result = await this.databaseService.query<UserPreferenceRecord>(
+      `
+        INSERT INTO public.user_preferences (
+          user_id, preferred_category_id, preferred_destination_id,
+          budget_min, budget_max, preferred_duration_days,
+          travel_style, travel_with
+        )
+        SELECT $1, $2, $3, $4, $5, $6, $7, $8
+        FROM public.users u
+        INNER JOIN public.roles r ON r.id = u.role_id
+        WHERE u.id = $1 AND u.is_active = TRUE AND r.code = 'CUSTOMER'
+        ON CONFLICT (user_id) DO UPDATE SET
+          preferred_category_id = EXCLUDED.preferred_category_id,
+          preferred_destination_id = EXCLUDED.preferred_destination_id,
+          budget_min = EXCLUDED.budget_min,
+          budget_max = EXCLUDED.budget_max,
+          preferred_duration_days = EXCLUDED.preferred_duration_days,
+          travel_style = EXCLUDED.travel_style,
+          travel_with = EXCLUDED.travel_with
+        RETURNING user_id AS "userId",
+          preferred_category_id AS "preferredCategoryId",
+          preferred_destination_id AS "preferredDestinationId",
+          budget_min AS "budgetMin", budget_max AS "budgetMax",
+          preferred_duration_days AS "preferredDurationDays",
+          travel_style AS "travelStyle", travel_with AS "travelWith"
+      `,
+      [
+        preference.userId,
+        preference.preferredCategoryId,
+        preference.preferredDestinationId,
+        preference.budgetMin,
+        preference.budgetMax,
+        preference.preferredDurationDays,
+        preference.travelStyle,
+        preference.travelWith,
+      ],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async areActiveReferences(
+    categoryId: number | null,
+    destinationId: number | null,
+  ): Promise<boolean> {
+    const result = await this.databaseService.query<{ valid: boolean }>(
+      `SELECT
+        ($1::int IS NULL OR EXISTS (
+          SELECT 1 FROM public.tour_categories WHERE id = $1 AND is_active = TRUE
+        )) AND
+        ($2::int IS NULL OR EXISTS (
+          SELECT 1 FROM public.destinations WHERE id = $2 AND status = 'ACTIVE'
+        )) AS valid`,
+      [categoryId, destinationId],
+    );
+    return result.rows[0]?.valid === true;
+  }
+
   async getCompletedTourHistory(
     userId: number,
   ): Promise<CompletedTourHistoryRecord[]> {
@@ -111,12 +181,14 @@ export class RecommendationRepository {
         `
         SELECT
             b.id AS "bookingId",
+            b.status AS "bookingStatus",
             t.id AS "tourId",
             t.destination_id AS "destinationId",
             t.category_id AS "categoryId",
             t.duration_days AS "durationDays",
             t.travel_style AS "travelStyle",
-            b.completed_at AS "completedAt"
+            COALESCE(b.completed_at, b.confirmed_at) AS "completedAt",
+            r.rating AS "reviewRating"
         FROM public.bookings b
 
         INNER JOIN public.tour_departures td
@@ -125,8 +197,15 @@ export class RecommendationRepository {
         INNER JOIN public.tours t
             ON t.id = td.tour_id
 
+        LEFT JOIN public.reviews r
+            ON r.booking_id = b.id
+
         WHERE b.user_id = $1
-          AND b.status = 'COMPLETED'
+          AND b.status IN ('CONFIRMED', 'COMPLETED')
+          AND EXISTS (
+            SELECT 1 FROM public.payments p
+            WHERE p.booking_id = b.id AND p.status = 'SUCCESS'
+          )
 
         ORDER BY
             b.completed_at DESC,
@@ -198,12 +277,33 @@ export class RecommendationRepository {
             t.title,
             t.slug,
             t.description,
+            (
+              SELECT string_agg(
+                concat_ws(' ', itinerary.title, itinerary.description),
+                ' ' ORDER BY itinerary.day_number
+              )
+              FROM public.tour_itineraries itinerary
+              WHERE itinerary.tour_id = t.id
+            ) AS "itineraryText",
+            NULL::text AS "servicesText",
 
             t.duration_days AS "durationDays",
             t.travel_style AS "travelStyle",
             t.status,
-
-            MIN(td.price_per_person) AS "minPrice"
+            MIN(td.price_per_person) AS "minPrice",
+            (
+              SELECT ti.image_url FROM public.tour_images ti
+              WHERE ti.tour_id = t.id
+              ORDER BY ti.is_primary DESC, ti.sort_order ASC, ti.id ASC
+              LIMIT 1
+            ) AS "primaryImageUrl",
+            (
+              SELECT COUNT(*)::int FROM public.bookings popularity_booking
+              INNER JOIN public.tour_departures popularity_departure
+                ON popularity_departure.id = popularity_booking.tour_departure_id
+              WHERE popularity_departure.tour_id = t.id
+                AND popularity_booking.status IN ('CONFIRMED', 'COMPLETED')
+            ) AS "popularityCount"
 
         FROM public.tours t
 
@@ -222,6 +322,13 @@ export class RecommendationRepository {
         WHERE c.status = 'ACTIVE'
           AND t.status = 'PUBLISHED'
           AND td.status = 'SCHEDULED'
+          AND td.departure_date > NOW()
+          AND td.capacity > COALESCE((
+            SELECT SUM(active_booking.guest_count)
+            FROM public.bookings active_booking
+            WHERE active_booking.tour_departure_id = td.id
+              AND active_booking.status IN ('PENDING', 'CONFIRMED')
+          ), 0)
 
         GROUP BY
             t.id,
@@ -243,7 +350,80 @@ export class RecommendationRepository {
         `,
       );
 
+    if (result.rows.length === 0) return result.rows;
+
+    try {
+      const serviceResult = await this.databaseService.query<{
+        tourId: number;
+        servicesText: string | null;
+      }>(
+        `SELECT
+           service.tour_id AS "tourId",
+           string_agg(
+             concat_ws(' ', service.name, service.description, service.category,
+               CASE WHEN service.is_included THEN 'included' ELSE 'excluded' END),
+             ' ' ORDER BY service.display_order
+           ) AS "servicesText"
+         FROM public.tour_services service
+         WHERE service.tour_id = ANY($1::int[])
+         GROUP BY service.tour_id`,
+        [result.rows.map((item) => item.tourId)],
+      );
+      const servicesByTour = new Map(
+        serviceResult.rows.map((item) => [item.tourId, item.servicesText]),
+      );
+      for (const candidate of result.rows) {
+        candidate.servicesText = servicesByTour.get(candidate.tourId) ?? null;
+      }
+    } catch (error) {
+      if ((error as { code?: string }).code !== '42P01') throw error;
+    }
+
     return result.rows;
+  }
+
+  async getTourEmbeddingCache(
+    tourId: number,
+    model: string,
+    contentHash: string,
+  ): Promise<number[] | null> {
+    try {
+      const result = await this.databaseService.query<TourEmbeddingCacheRecord>(
+        `SELECT embedding
+         FROM public.tour_embedding_cache
+         WHERE tour_id = $1 AND model = $2 AND content_hash = $3
+         LIMIT 1`,
+        [tourId, model, contentHash],
+      );
+      return result.rows[0]?.embedding ?? null;
+    } catch (error) {
+      if ((error as { code?: string }).code === '42P01') return null;
+      throw error;
+    }
+  }
+
+  async upsertTourEmbeddingCache(
+    tourId: number,
+    model: string,
+    contentHash: string,
+    embedding: number[],
+  ): Promise<void> {
+    try {
+      await this.databaseService.query(
+        `INSERT INTO public.tour_embedding_cache (
+           tour_id, model, content_hash, dimensions, embedding
+         ) VALUES ($1, $2, $3, $4, $5::jsonb)
+         ON CONFLICT (tour_id, model) DO UPDATE SET
+           content_hash = EXCLUDED.content_hash,
+           dimensions = EXCLUDED.dimensions,
+           embedding = EXCLUDED.embedding,
+           updated_at = NOW()`,
+        [tourId, model, contentHash, embedding.length, JSON.stringify(embedding)],
+      );
+    } catch (error) {
+      if ((error as { code?: string }).code === '42P01') return;
+      throw error;
+    }
   }
 
   async createRecommendationRunWithItems(

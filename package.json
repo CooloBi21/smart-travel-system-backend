@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "npm run build && node --test test/bookings-payment-policy.test.cjs",
     "start": "node dist/main.js",
     "dev": "nest start --watch",
     "db:migrate": "node database/scripts/migrate.js",

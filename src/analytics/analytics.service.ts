@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { AnalyticsRepository } from './repositories/analytics.repository';
 
 @Injectable()
@@ -40,6 +40,29 @@ export class AnalyticsService {
           overview.total_revenue ?? 0,
         ),
 
+        totalBookingValue: Number(
+          overview.total_booking_value ?? 0,
+        ),
+
+        successfulPaymentCount: Number(
+          overview.successful_payment_count,
+        ),
+
+        totalSuccessfulPaymentValue: Number(
+          overview.total_revenue ?? 0,
+        ),
+
+        successfulPaymentsByMethod: {
+          SIMULATED: {
+            count: Number(overview.simulated_success_count),
+            amount: Number(overview.simulated_success_amount ?? 0),
+          },
+          VNPAY: {
+            count: Number(overview.vnpay_success_count),
+            amount: Number(overview.vnpay_success_amount ?? 0),
+          },
+        },
+
         totalTours: Number(
           overview.total_tours,
         ),
@@ -79,6 +102,58 @@ export class AnalyticsService {
           ),
         }),
       ),
+    };
+  }
+
+  async getCompanyAnalytics(companyId: number) {
+    if (!Number.isInteger(companyId) || companyId <= 0) {
+      throw new BadRequestException(
+        'Authenticated company is invalid.',
+      );
+    }
+
+    const [
+      overview,
+      bookingStatuses,
+      monthlyBookings,
+    ] = await Promise.all([
+      this.analyticsRepository.getCompanyOverview(companyId),
+      this.analyticsRepository.getCompanyBookingStatusStatistics(
+        companyId,
+      ),
+      this.analyticsRepository.getCompanyMonthlyBookings(companyId),
+    ]);
+
+    return {
+      overview: {
+        totalBookings: Number(overview.total_bookings),
+        confirmedBookings: Number(overview.confirmed_bookings),
+        completedBookings: Number(overview.completed_bookings),
+        cancelledBookings: Number(overview.cancelled_bookings),
+        totalRevenue: Number(overview.total_revenue ?? 0),
+        totalBookingValue: Number(
+          overview.total_booking_value ?? 0,
+        ),
+        successfulPaymentCount: Number(
+          overview.successful_payment_count,
+        ),
+        pendingUnpaidBookings: Number(
+          overview.pending_unpaid_bookings,
+        ),
+        totalTours: Number(overview.total_tours),
+        publishedTours: Number(overview.published_tours),
+      },
+
+      bookingStatuses: bookingStatuses.map((item) => ({
+        status: item.status,
+        count: Number(item.booking_count),
+      })),
+
+      monthlyBookings: monthlyBookings.map((item) => ({
+        month: item.month,
+        bookingCount: Number(item.booking_count),
+        revenue: Number(item.revenue ?? 0),
+      })),
     };
   }
 }

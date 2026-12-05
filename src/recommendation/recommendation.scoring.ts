@@ -31,19 +31,41 @@ export interface RecommendationScoreBreakdown {
   destination: number;
   tourHistory: number;
   behavior: number;
+  semantic?: number | null;
+  ruleBasedScore?: number;
   finalScore: number;
 }
 
 export const RECOMMENDATION_WEIGHTS = {
-  preference: 0.25,
-  budget: 0.2,
-  duration: 0.15,
+  preference: 0.2,
+  budget: 0.3,
+  duration: 0.2,
   destination: 0.15,
-  tourHistory: 0.15,
-  behavior: 0.1,
+  tourHistory: 0.1,
+  behavior: 0.05,
 } as const;
 
 export class RecommendationScoring {
+  static applySemanticScore(
+    breakdown: RecommendationScoreBreakdown,
+    semanticScore: number,
+  ): RecommendationScoreBreakdown {
+    const normalizedSemantic = this.clamp(semanticScore);
+    const constraintFactor = 0.5 + 0.5 * this.average([
+      breakdown.budget,
+      breakdown.duration,
+    ]);
+    const guardedSemantic = normalizedSemantic * constraintFactor;
+    const ruleBasedScore = breakdown.finalScore;
+
+    return {
+      ...breakdown,
+      semantic: this.round(normalizedSemantic),
+      ruleBasedScore,
+      finalScore: this.round(ruleBasedScore * 0.8 + guardedSemantic * 0.2),
+    };
+  }
+
   static calculate(
     candidate: CandidateTourRecord,
     profile: RecommendationProfileForScoring,
@@ -146,26 +168,35 @@ export class RecommendationScoring {
     candidate: CandidateTourRecord,
     profile: RecommendationProfileForScoring,
   ): number {
-    if (
-      candidate.minPrice === null ||
-      profile.budgetMax === null
-    ) {
+    if (candidate.minPrice === null) {
       return 0.5;
     }
 
-    if (candidate.minPrice <= profile.budgetMax) {
+    const price = Number(candidate.minPrice);
+    const minimum = Number(profile.budgetMin);
+    const maximum = profile.budgetMax === null
+      ? null
+      : Number(profile.budgetMax);
+
+    const aboveMinimum = price >= minimum;
+    const belowMaximum =
+      maximum === null || price <= maximum;
+
+    if (aboveMinimum && belowMaximum) {
       return 1;
     }
 
-    if (profile.budgetMax <= 0) {
+    if (!aboveMinimum && minimum > 0) {
+      return this.clamp(price / minimum);
+    }
+
+    if (maximum === null || maximum <= 0) {
       return 0;
     }
 
-    const penalty =
-      (candidate.minPrice - profile.budgetMax) /
-      profile.budgetMax;
+    const excessRatio = (price - maximum) / maximum;
 
-    return this.clamp(1 - penalty);
+    return this.clamp(1 - excessRatio * 2);
   }
 
   private static calculateDurationScore(
@@ -230,11 +261,19 @@ export class RecommendationScoring {
           item.travelStyle ===
           candidate.travelStyle;
 
-        return (
+        const similarity = (
           Number(destinationMatch) * 0.4 +
           Number(categoryMatch) * 0.3 +
           Number(styleMatch) * 0.3
         );
+        const reviewWeight = item.reviewRating === null
+          ? 1
+          : item.reviewRating >= 4
+            ? 1
+            : item.reviewRating <= 2
+              ? 0.25
+              : 0.6;
+        return similarity * reviewWeight;
       },
     );
 
@@ -245,6 +284,10 @@ export class RecommendationScoring {
     candidate: CandidateTourRecord,
     profile: RecommendationProfileForScoring,
   ): number {
+    if (profile.favoriteTourIds.includes(candidate.tourId)) {
+      return 1;
+    }
+
     const score =
       profile.behaviorTourScores.get(
         candidate.tourId,

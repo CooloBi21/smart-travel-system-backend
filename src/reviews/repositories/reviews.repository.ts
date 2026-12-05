@@ -25,6 +25,12 @@ export interface ReviewWithTourRecord extends ReviewRecord {
   departureDate: string;
 }
 
+export interface CompanyReviewRecord
+  extends ReviewWithTourRecord {
+  customerName: string;
+  customerEmail: string;
+}
+
 @Injectable()
 export class ReviewsRepository {
   constructor(
@@ -159,8 +165,47 @@ export class ReviewsRepository {
     return result.rows[0] ?? null;
   }
 
+  async findByCompanyId(
+    companyId: number,
+  ): Promise<CompanyReviewRecord[]> {
+    const result =
+      await this.databaseService.query<CompanyReviewRecord>(
+        `
+          SELECT
+            r.id,
+            r.booking_id AS "bookingId",
+            r.rating,
+            r.comment,
+            r.sentiment_label AS "sentimentLabel",
+            r.sentiment_confidence AS "sentimentConfidence",
+            r.sentiment_model_version AS "sentimentModelVersion",
+            r.sentiment_analyzed_at AS "sentimentAnalyzedAt",
+            r.created_at AS "createdAt",
+            r.updated_at AS "updatedAt",
+            t.id AS "tourId",
+            t.title AS "tourTitle",
+            td.departure_date AS "departureDate",
+            b.contact_name AS "customerName",
+            b.contact_email AS "customerEmail"
+          FROM public.reviews r
+          INNER JOIN public.bookings b
+            ON b.id = r.booking_id
+          INNER JOIN public.tour_departures td
+            ON td.id = b.tour_departure_id
+          INNER JOIN public.tours t
+            ON t.id = td.tour_id
+          WHERE t.company_id = $1
+          ORDER BY r.created_at DESC, r.id DESC
+        `,
+        [companyId],
+      );
+
+    return result.rows;
+  }
+
   async create(
     bookingId: number,
+    userId: number,
     rating: number,
     comment: string,
   ): Promise<ReviewRecord> {
@@ -172,7 +217,11 @@ export class ReviewsRepository {
             rating,
             comment
           )
-          VALUES ($1, $2, $3)
+          SELECT b.id, $3, $4
+          FROM public.bookings b
+          WHERE b.id = $1
+            AND b.user_id = $2
+            AND b.status = 'COMPLETED'
           RETURNING
             id,
             booking_id AS "bookingId",
@@ -187,6 +236,7 @@ export class ReviewsRepository {
         `,
         [
           bookingId,
+          userId,
           rating,
           comment,
         ],
@@ -211,6 +261,7 @@ export class ReviewsRepository {
       | 'NEGATIVE',
     sentimentConfidence: number,
     sentimentModelVersion: string,
+    expectedComment: string,
   ): Promise<ReviewRecord | null> {
     const result =
       await this.databaseService.query<ReviewRecord>(
@@ -223,6 +274,7 @@ export class ReviewsRepository {
             sentiment_analyzed_at = NOW(),
             updated_at = NOW()
           WHERE id = $1
+            AND comment = $5
           RETURNING
             id,
             booking_id AS "bookingId",
@@ -240,6 +292,7 @@ export class ReviewsRepository {
           sentimentLabel,
           sentimentConfidence,
           sentimentModelVersion,
+          expectedComment,
         ],
       );
 
@@ -248,6 +301,7 @@ export class ReviewsRepository {
 
   async update(
     id: number,
+    userId: number,
     rating: number,
     comment: string,
   ): Promise<ReviewRecord | null> {
@@ -256,14 +310,21 @@ export class ReviewsRepository {
         `
           UPDATE public.reviews
           SET
-            rating = $2,
-            comment = $3,
+            rating = $3,
+            comment = $4,
             sentiment_label = NULL,
             sentiment_confidence = NULL,
             sentiment_model_version = NULL,
             sentiment_analyzed_at = NULL,
             updated_at = NOW()
           WHERE id = $1
+            AND EXISTS (
+              SELECT 1
+              FROM public.bookings b
+              WHERE b.id = reviews.booking_id
+                AND b.user_id = $2
+                AND b.status = 'COMPLETED'
+            )
           RETURNING
             id,
             booking_id AS "bookingId",
@@ -278,6 +339,7 @@ export class ReviewsRepository {
         `,
         [
           id,
+          userId,
           rating,
           comment,
         ],

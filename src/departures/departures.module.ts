@@ -1,3 +1,4 @@
+
 import { Module } from '@nestjs/common';
 
 import { AuthModule } from '../auth/auth.module';
@@ -25,5 +26,9 @@ import { PublicDeparturesController } from './public-departures.controller';
     DeparturesService,
     DeparturesRepository,
   ],
+  exports: [
+    DeparturesRepository,
+  ],
 })
 export class DeparturesModule {}
+

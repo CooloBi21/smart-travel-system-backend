@@ -32,7 +32,7 @@ export class PublicDeparturesController {
       );
     }
 
-    return this.departuresRepository.findAllByTourId(
+    return this.departuresRepository.findBookableByTourId(
       tour.id,
     );
   }

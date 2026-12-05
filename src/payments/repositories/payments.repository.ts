@@ -8,7 +8,8 @@ export type PaymentStatus =
   | 'CANCELLED';
 
 export type PaymentMethod =
-  | 'SIMULATED';
+  | 'SIMULATED'
+  | 'VNPAY';
 
 export interface PaymentRecord {
   id: number;
@@ -71,6 +72,35 @@ export class PaymentsRepository {
 
     const row = result.rows[0];
 
+    return row ? this.mapPayment(row) : null;
+  }
+
+  async findByTransactionReference(
+    transactionReference: string,
+  ): Promise<PaymentRecord | null> {
+    const result =
+      await this.databaseService.query<PaymentRow>(
+        `
+          SELECT
+            id,
+            booking_id,
+            amount,
+            currency,
+            payment_method,
+            status,
+            transaction_reference,
+            paid_at,
+            failure_reason,
+            created_at,
+            updated_at
+          FROM public.payments
+          WHERE transaction_reference = $1
+          LIMIT 1
+        `,
+        [transactionReference],
+      );
+
+    const row = result.rows[0];
     return row ? this.mapPayment(row) : null;
   }
 

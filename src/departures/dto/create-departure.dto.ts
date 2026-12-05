@@ -2,11 +2,13 @@ import {
   IsDateString,
   IsInt,
   IsNumber,
+  Matches,
   Min,
 } from 'class-validator';
 
 export class CreateDepartureDto {
   @IsDateString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
   departureDate!: string;
 
   @IsNumber()

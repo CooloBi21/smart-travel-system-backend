@@ -31,6 +31,14 @@ export interface CreateCompanyInput {
   contactPhone: string | null;
 }
 
+export interface UpdateCompanyProfileInput {
+  name?: string;
+  description?: string | null;
+  logoUrl?: string | null;
+  contactEmail?: string | null;
+  contactPhone?: string | null;
+}
+
 @Injectable()
 export class CompaniesRepository {
   constructor(
@@ -293,6 +301,7 @@ export class CompaniesRepository {
   async updateStatus(
     id: number,
     status: CompanyStatus,
+    expectedStatus?: CompanyStatus,
   ): Promise<CompanyRecord | null> {
     const result = await this.databaseService.query<{
       id: number;
@@ -311,6 +320,59 @@ export class CompaniesRepository {
         UPDATE public.companies
         SET status = $2
         WHERE id = $1
+          AND ($3::text IS NULL OR status = $3)
+        RETURNING
+          id,
+          account_user_id,
+          name,
+          slug,
+          description,
+          logo_url,
+          contact_email,
+          contact_phone,
+          status,
+          created_at,
+          updated_at
+      `,
+      [id, status, expectedStatus ?? null],
+    );
+
+    const company = result.rows[0];
+
+    if (!company) {
+      return null;
+    }
+
+    return this.mapCompany(company);
+  }
+
+  async updateProfileByAccountUserId(
+    accountUserId: number,
+    input: UpdateCompanyProfileInput,
+  ): Promise<CompanyRecord | null> {
+    const result = await this.databaseService.query<{
+      id: number;
+      account_user_id: number;
+      name: string;
+      slug: string;
+      description: string | null;
+      logo_url: string | null;
+      contact_email: string | null;
+      contact_phone: string | null;
+      status: CompanyStatus;
+      created_at: Date;
+      updated_at: Date;
+    }>(
+      `
+        UPDATE public.companies
+        SET
+          name = COALESCE($2, name),
+          description = CASE WHEN $3 THEN $4 ELSE description END,
+          logo_url = CASE WHEN $5 THEN $6 ELSE logo_url END,
+          contact_email = CASE WHEN $7 THEN $8 ELSE contact_email END,
+          contact_phone = CASE WHEN $9 THEN $10 ELSE contact_phone END
+        WHERE account_user_id = $1
+          AND status = 'ACTIVE'
         RETURNING
           id,
           account_user_id,
@@ -325,18 +387,21 @@ export class CompaniesRepository {
           updated_at
       `,
       [
-        id,
-        status,
+        accountUserId,
+        input.name ?? null,
+        input.description !== undefined,
+        input.description ?? null,
+        input.logoUrl !== undefined,
+        input.logoUrl ?? null,
+        input.contactEmail !== undefined,
+        input.contactEmail ?? null,
+        input.contactPhone !== undefined,
+        input.contactPhone ?? null,
       ],
     );
 
     const company = result.rows[0];
-
-    if (!company) {
-      return null;
-    }
-
-    return this.mapCompany(company);
+    return company ? this.mapCompany(company) : null;
   }
 
   private mapCompany(row: {

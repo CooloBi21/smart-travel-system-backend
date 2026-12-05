@@ -32,6 +32,8 @@ export class BookingsController {
   ) {}
 
   @Get()
+  @UseGuards(RolesGuard)
+  @Roles('CUSTOMER')
   async getMyBookings(
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -83,6 +85,8 @@ export class BookingsController {
   }
 
   @Get(':bookingId')
+  @UseGuards(RolesGuard)
+  @Roles('CUSTOMER')
   async getMyBookingById(
     @CurrentUser() user: AuthenticatedUser,
     @Param('bookingId', ParseIntPipe)
@@ -94,8 +98,23 @@ export class BookingsController {
     );
   }
 
-  @Post()
+  @Patch(':bookingId/cancel')
+  @UseGuards(RolesGuard)
+  @Roles('CUSTOMER')
+  async cancelMyBooking(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('bookingId', ParseIntPipe)
+    bookingId: number,
+  ) {
+    return this.bookingsService.cancelMyBooking(
+      user.id,
+      bookingId,
+    );
+  }
 
+  @Post()
+  @UseGuards(RolesGuard)
+  @Roles('CUSTOMER')
   async createBooking(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateBookingDto,
