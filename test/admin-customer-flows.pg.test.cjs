@@ -418,12 +418,29 @@ test('FLOW-03 company booking APIs enforce tenant ownership and consistent payme
 });
 
 test('FLOW-04 completed booking review is unique, tenant scoped, and accepts null sentiment', { skip: !enabled }, async () => {
+  const publicPath = `/tours/public/${prefix}-company/${prefix}-published/reviews`;
+  const empty = await request(publicPath);
+  assert.equal(empty.status, 200);
+  assert.equal(empty.data.totalReviews, 0);
+  assert.equal(empty.data.averageRating, null);
+  assert.equal((await request(`/tours/public/${prefix}-company/${prefix}-draft/reviews`)).status, 404);
+  assert.equal((await request('/reviews', { token: tokens.otherCustomer, method: 'POST', body: { bookingId: ids.booking, rating: 5, comment: 'Not mine' } })).status, 404);
+  assert.equal((await request('/reviews', { token: tokens.customer, method: 'POST', body: { bookingId: ids.booking, rating: 5, comment: 'Not completed' } })).status, 409);
   await db.query(`UPDATE bookings SET status='COMPLETED',completed_at=NOW() WHERE id=$1`, [ids.booking]);
+  assert.equal((await request('/reviews', { token: tokens.customer, method: 'POST', body: { bookingId: ids.booking, rating: 6, comment: 'Invalid' } })).status, 400);
   const review = await request('/reviews', { token: tokens.customer, method: 'POST', body: { bookingId: ids.booking, rating: 5, comment: 'QA03 review' } });
   assert.equal(review.status, 201);
   ids.review = review.data.id;
   const duplicate = await request('/reviews', { token: tokens.customer, method: 'POST', body: { bookingId: ids.booking, rating: 4, comment: 'Duplicate' } });
   assert.equal(duplicate.status, 409);
+  assert.equal((await request(`/reviews/mine/${ids.review}`, { token: tokens.otherCustomer, method: 'PATCH', body: { rating: 1, comment: 'Not mine' } })).status, 404);
+  const edited = await request(`/reviews/mine/${ids.review}`, { token: tokens.customer, method: 'PATCH', body: { rating: 4, comment: 'Updated review' } });
+  assert.equal(edited.status, 200);
+  const publicReviews = await request(publicPath);
+  assert.equal(publicReviews.data.totalReviews, 1);
+  assert.equal(publicReviews.data.averageRating, 4);
+  assert.equal(publicReviews.data.items[0].comment, 'Updated review');
+  assert.deepEqual(Object.keys(publicReviews.data.items[0]).sort(), ['comment', 'createdAt', 'id', 'rating']);
   await db.query('UPDATE reviews SET sentiment_label=NULL,sentiment_confidence=NULL,sentiment_model_version=NULL,sentiment_analyzed_at=NULL WHERE id=$1', [ids.review]);
   const companyReviews = await request('/reviews/company', { token: tokens.company });
   assert.equal(companyReviews.status, 200);

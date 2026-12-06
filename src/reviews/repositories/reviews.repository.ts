@@ -37,6 +37,28 @@ export class ReviewsRepository {
     private readonly databaseService: DatabaseService,
   ) {}
 
+  async findPublicByTour(companySlug: string, tourSlug: string) {
+    const result = await this.databaseService.query<{
+      items: Array<{ id: number; rating: number; comment: string; createdAt: Date }>;
+      totalReviews: number;
+      averageRating: number | null;
+    }>(`
+      SELECT COALESCE(json_agg(json_build_object(
+        'id', r.id, 'rating', r.rating, 'comment', r.comment, 'createdAt', r.created_at
+      ) ORDER BY r.created_at DESC, r.id DESC) FILTER (WHERE r.id IS NOT NULL), '[]'::json) AS items,
+      COUNT(r.id)::int AS "totalReviews",
+      ROUND(AVG(r.rating), 1)::float8 AS "averageRating"
+      FROM public.tours t
+      JOIN public.companies c ON c.id = t.company_id
+      LEFT JOIN public.tour_departures td ON td.tour_id = t.id
+      LEFT JOIN public.bookings b ON b.tour_departure_id = td.id AND b.status = 'COMPLETED'
+      LEFT JOIN public.reviews r ON r.booking_id = b.id
+      WHERE c.slug = $1 AND t.slug = $2 AND c.status = 'ACTIVE' AND t.status = 'PUBLISHED'
+      GROUP BY t.id
+    `, [companySlug, tourSlug]);
+    return result.rows[0] ?? null;
+  }
+
   async findByBookingId(
     bookingId: number,
   ): Promise<ReviewRecord | null> {

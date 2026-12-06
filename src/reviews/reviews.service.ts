@@ -25,6 +25,12 @@ export class ReviewsService {
     private readonly aiService: AiService,
   ) {}
 
+  async getPublicReviews(companySlug: string, tourSlug: string) {
+    const result = await this.reviewsRepository.findPublicByTour(companySlug, tourSlug);
+    if (!result) throw new NotFoundException('Tour not found.');
+    return result;
+  }
+
   async createReview(
     userId: number,
     dto: CreateReviewDto,
