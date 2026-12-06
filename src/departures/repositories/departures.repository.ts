@@ -21,6 +21,7 @@ export interface DepartureRecord {
   updatedAt: string;
   hasBookings?: boolean;
   reservedSlots?: number;
+  availableSlots?: number;
   canComplete?: boolean;
 }
 
@@ -130,7 +131,10 @@ export class DeparturesRepository {
         [tourId],
       );
 
-    return result.rows.map((row) => this.mapDeparture(row));
+    return result.rows.map((row) => ({
+      ...this.mapDeparture(row),
+      availableSlots: Math.max(0, row.capacity - (row.reserved_slots ?? 0)),
+    }));
   }
 
   async findBookableByTourIds(

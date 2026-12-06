@@ -319,6 +319,43 @@ test('FLOW-01 customer booking enforces eligibility, capacity, and serialized ov
   assert.deepEqual(simultaneous.map((item) => item.status).sort(), [201, 409]);
 });
 
+test('customer cancellation releases capacity exactly once and enforces ownership', { skip: !enabled }, async () => {
+  const departure = (await db.query(`INSERT INTO tour_departures(tour_id,departure_date,price_per_person,capacity,status)
+    VALUES($1,CURRENT_DATE+90,900000,4,'SCHEDULED') RETURNING id`, [ids.tour])).rows[0].id;
+  const created = await request('/bookings', { token: tokens.customer, method: 'POST', body: {
+    tourDepartureId: departure, guestCount: 2, contactName: 'Cancellation fixture',
+    contactEmail: `customer@${prefix}.invalid`, contactPhone: '0901234567',
+  } });
+  assert.equal(created.status, 201);
+  const id = created.data.booking.id;
+  const available = async () => Number((await db.query(`SELECT td.capacity - COALESCE(SUM(b.guest_count)
+    FILTER (WHERE b.status IN ('PENDING','CONFIRMED')), 0) AS available
+    FROM tour_departures td LEFT JOIN bookings b ON b.tour_departure_id=td.id
+    WHERE td.id=$1 GROUP BY td.id`, [departure])).rows[0].available);
+  const publicAvailable = async () => {
+    const response = await request(`/tours/public/${prefix}-company/${prefix}-published/departures`);
+    assert.equal(response.status, 200);
+    return response.data.find((entry) => entry.id === departure)?.availableSlots;
+  };
+  assert.equal(await available(), 2);
+  assert.equal(await publicAvailable(), 2);
+  assert.equal((await request(`/bookings/${id}/cancel`, { token: tokens.otherCustomer, method: 'PATCH' })).status, 404);
+  assert.equal(await available(), 2);
+  assert.equal((await request(`/bookings/${id}/cancel`, { token: tokens.customer, method: 'PATCH' })).status, 200);
+  assert.equal(await available(), 4);
+  assert.equal(await publicAvailable(), 4);
+  assert.equal((await request(`/bookings/${id}/cancel`, { token: tokens.customer, method: 'PATCH' })).status, 409);
+  assert.equal(await available(), 4);
+  assert.equal(await publicAvailable(), 4);
+  const other = await request('/bookings', { token: tokens.otherCustomer, method: 'POST', body: {
+    tourDepartureId: departure, guestCount: 1, contactName: 'Other fixture',
+    contactEmail: `other@${prefix}.invalid`, contactPhone: '0901234567',
+  } });
+  assert.equal(other.status, 201);
+  assert.equal(await available(), 3);
+  assert.equal(await publicAvailable(), 3);
+});
+
 test('SNAPSHOT booking creation follows company-tour-departure locks without deadlock', { skip: !enabled, timeout: 30000 }, async () => {
   await db.query('BEGIN');
   try {
