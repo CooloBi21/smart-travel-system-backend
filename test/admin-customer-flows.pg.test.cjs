@@ -260,6 +260,15 @@ test('FLOW-01 customer booking enforces eligibility, capacity, and serialized ov
   assert.equal(snapshot.currency_snapshot, 'VND');
   assert.equal(snapshot.snapshot_version, 1);
   assert.ok(snapshot.departure_date_snapshot);
+  const companyDepartures = await request(`/tours/${ids.tour}/departures`, { token: tokens.company });
+  const publicDepartures = await request(`/tours/public/${prefix}-company/${prefix}-published/departures`);
+  const companyDeparture = companyDepartures.data.find((entry) => entry.id === ids.departure);
+  const publicDeparture = publicDepartures.data.find((entry) => entry.id === ids.departure);
+  const expected = (await db.query(`SELECT TO_CHAR(departure_date + 1, 'YYYY-MM-DD') end_date FROM tour_departures WHERE id=$1`, [ids.departure])).rows[0];
+  assert.equal(companyDeparture.endDate, expected.end_date);
+  assert.equal(companyDeparture.reservedSlots, 1);
+  assert.equal(companyDeparture.availableSlots, 2);
+  assert.equal(companyDeparture.availableSlots, publicDeparture.availableSlots);
 
   const massAssigned = await request('/bookings', {
     token: tokens.customer,
@@ -504,6 +513,21 @@ test('FLOW-06 role and tenant isolation reject cross-portal access', { skip: !en
   assert.equal((await request('/analytics/platform', { token: tokens.company })).status, 403);
   assert.equal((await request('/tours/mine', { token: tokens.platform })).status, 403);
   assert.equal((await request(`/tours/mine/${ids.tour}`, { token: tokens.otherCompany })).status, 404);
+  const foreignRequests = [
+    [`/tours/mine/${ids.tour}`, 'PATCH', { title: 'Foreign edit' }],
+    ...['publish', 'pause', 'archive'].map((action) => [`/tours/mine/${ids.tour}/${action}`, 'PATCH']),
+    [`/tours/mine/${ids.tour}/images`, 'PUT', { images: [] }],
+    [`/tours/mine/${ids.tour}/itinerary`, 'PUT', { days: [] }],
+    [`/tours/mine/${ids.tour}/services`, 'PUT', { services: [] }],
+    [`/tours/${ids.tour}/departures`, 'POST', { departureDate: '2099-12-01', pricePerPerson: 100000, capacity: 3 }],
+    [`/tours/${ids.tour}/departures/${ids.departure}`, 'PATCH', { capacity: 3 }],
+    [`/tours/${ids.tour}/departures/${ids.departure}`, 'DELETE'],
+    [`/bookings/company/${ids.booking}/status`, 'PATCH', { status: 'COMPLETED' }],
+  ];
+  for (const [path, method, body] of foreignRequests) {
+    const response = await request(path, { token: tokens.otherCompany, method, body });
+    assert.equal(response.status, 404, `${method} ${path} must be tenant scoped`);
+  }
   await db.query(`UPDATE companies SET status='SUSPENDED' WHERE id=$1`, [ids.otherCompany]);
   const suspendedPublic = await request(`/tours/public/${prefix}-other-company/${prefix}-suspended`);
   assert.equal(suspendedPublic.status, 404);

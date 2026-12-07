@@ -22,6 +22,7 @@ export interface DepartureRecord {
   hasBookings?: boolean;
   reservedSlots?: number;
   availableSlots?: number;
+  endDate?: string;
   canComplete?: boolean;
 }
 
@@ -77,6 +78,10 @@ export class DeparturesRepository {
               WHERE b.tour_departure_id = tour_departures.id
                 AND b.status IN ('PENDING', 'CONFIRMED')
             ), 0)::INTEGER AS reserved_slots,
+            TO_CHAR(departure_date + (
+              SELECT t.duration_days FROM public.tours t
+              WHERE t.id = tour_departures.tour_id
+            ) - 1, 'YYYY-MM-DD') AS end_date,
             (
               departure_date + (
                 SELECT t.duration_days FROM public.tours t
@@ -91,7 +96,11 @@ export class DeparturesRepository {
         [tourId],
       );
 
-    return result.rows.map((row) => this.mapDeparture(row));
+    return result.rows.map((row) => ({
+      ...this.mapDeparture(row),
+      availableSlots: Math.max(0, row.capacity - (row.reserved_slots ?? 0)),
+      ...(row.end_date ? { endDate: row.end_date } : {}),
+    }));
   }
 
   async findBookableByTourId(
@@ -750,4 +759,5 @@ interface DepartureRow {
   has_bookings?: boolean;
   reserved_slots?: number;
   can_complete?: boolean;
+  end_date?: string;
 }
