@@ -35,7 +35,7 @@ export class CategoriesService {
 
     if (existing) {
       throw new ConflictException(
-        'Category code already exists.',
+        'Mã danh mục đã tồn tại.',
       );
     }
 
@@ -63,7 +63,7 @@ export class CategoriesService {
 
       if (existing && existing.id !== id) {
         throw new ConflictException(
-          'Category code already exists.',
+          'Mã danh mục đã tồn tại.',
         );
       }
     }

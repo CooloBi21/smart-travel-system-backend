@@ -166,12 +166,15 @@ before(async () => {
   if (!enabled) return;
   try {
   assertSafeTestDatabaseUrl(process.env.STS_TEST_DATABASE_URL);
+  const testUrl = new URL(process.env.STS_TEST_DATABASE_URL);
+  if (!['localhost', '127.0.0.1', '::1', '[::1]'].includes(testUrl.hostname)) throw new Error('Test database host must be loopback.');
   db = new Client({ connectionString: process.env.STS_TEST_DATABASE_URL });
   await db.connect();
-  assertConnectedTestDatabase((await db.query('SELECT current_database() name')).rows[0].name);
+  const target = (await db.query("SELECT current_database() name, inet_server_addr() IN ('127.0.0.1'::inet, '::1'::inet) AS local")).rows[0];
+  assertConnectedTestDatabase(target.name);
+  if (!target.local) throw new Error('Test database server must be loopback.');
   await createFixture();
 
-  const testUrl = new URL(process.env.STS_TEST_DATABASE_URL);
   process.env.DB_HOST = testUrl.hostname;
   process.env.DB_PORT = testUrl.port || '5432';
   process.env.DB_USER = decodeURIComponent(testUrl.username);
@@ -543,7 +546,163 @@ test('FLOW-07 analytics match PostgreSQL booking value and successful payments w
     (SELECT COALESCE(sum(amount),0)::numeric FROM payments WHERE status='SUCCESS') success_value,
     (SELECT count(*)::int FROM (SELECT booking_id FROM payments WHERE status='SUCCESS' GROUP BY booking_id HAVING count(*)>1) x) duplicate_success`);
   assert.equal(api.data.overview.totalBookings, expected.rows[0].bookings);
+  assert.equal(api.data.overview.totalBookingValue, Number(expected.rows[0].booking_value));
+  assert.equal(api.data.overview.successfulPaymentCount, expected.rows[0].success_count);
+  assert.equal(api.data.overview.totalSuccessfulPaymentValue, Number(expected.rows[0].success_value));
   assert.equal(Number(api.data.overview.totalRevenue), Number(expected.rows[0].success_value));
   assert.equal(expected.rows[0].duplicate_success, 0);
   assert.ok(Number(expected.rows[0].booking_value) >= Number(expected.rows[0].success_value));
+  const methods = await db.query(`SELECT payment_method, count(*)::int AS count, COALESCE(sum(amount),0)::numeric AS amount
+    FROM payments WHERE status='SUCCESS' GROUP BY payment_method`);
+  for (const method of ['SIMULATED', 'VNPAY']) {
+    const row = methods.rows.find((item) => item.payment_method === method);
+    assert.deepEqual(api.data.overview.successfulPaymentsByMethod[method], {
+      count: row?.count ?? 0,
+      amount: Number(row?.amount ?? 0),
+    });
+  }
+  const statuses = await db.query('SELECT status, count(*)::int AS count FROM bookings GROUP BY status ORDER BY status');
+  assert.deepEqual(api.data.bookingStatuses, statuses.rows);
+  const monthly = await db.query(`SELECT to_char(date_trunc('month', created_at), 'YYYY-MM') AS month,
+    count(*)::int AS "bookingCount", COALESCE(sum(guest_count*unit_price) FILTER
+    (WHERE status IN ('CONFIRMED','COMPLETED')), 0)::numeric AS revenue
+    FROM bookings GROUP BY date_trunc('month', created_at) ORDER BY date_trunc('month', created_at)`);
+  assert.deepEqual(api.data.monthlyBookings, monthly.rows.map((row) => ({ ...row, revenue: Number(row.revenue) })));
+});
+
+test('platform destination CRUD protects dependencies and enforces roles', { skip: !enabled }, async () => {
+  const slug = `${prefix}-destination`;
+  const body = { name: 'QA03 Destination', slug, locationName: 'Da Lat', latitude: 11.940419, longitude: 108.458313, status: 'ACTIVE' };
+  let id;
+  try {
+    for (const token of [undefined, tokens.customer, tokens.company]) {
+      assert.equal((await request('/destinations/admin', { token, method: 'POST', body })).status, token ? 403 : 401);
+    }
+    assert.equal((await db.query('SELECT count(*)::int n FROM destinations WHERE slug=$1', [slug])).rows[0].n, 0);
+    const invalidLatitude = await request('/destinations/admin', { token: tokens.platform, method: 'POST', body: { ...body, latitude: 91 } });
+    assert.equal(invalidLatitude.status, 400);
+    assert.ok(invalidLatitude.data.message.includes('Vĩ độ phải nằm trong khoảng -90 đến 90.'));
+    const precision = await request('/destinations/admin', { token: tokens.platform, method: 'POST', body: { ...body, latitude: 11.1234567 } });
+    assert.equal(precision.status, 400);
+    assert.ok(precision.data.message.some((message) => message.includes('tối đa 6 chữ số thập phân')));
+    const missing = { ...body }; delete missing.longitude;
+    assert.equal((await request('/destinations/admin', { token: tokens.platform, method: 'POST', body: missing })).status, 400);
+    const created = await request('/destinations/admin', { token: tokens.platform, method: 'POST', body });
+    assert.equal(created.status, 201); id = created.data.id;
+    const duplicate = await request('/destinations/admin', { token: tokens.platform, method: 'POST', body });
+    assert.equal(duplicate.status, 409);
+    assert.equal(duplicate.data.message, 'Slug điểm đến đã tồn tại.');
+    assert.equal((await request(`/destinations/admin/${id}`, { token: tokens.platform })).status, 200);
+    assert.equal((await request(`/destinations/admin/${id}`, { token: tokens.customer, method: 'PATCH', body: { name: 'Foreign' } })).status, 403);
+    assert.equal((await request(`/destinations/admin/${id}`, { token: tokens.platform, method: 'PATCH', body: { name: 'Updated QA03', status: 'INACTIVE' } })).status, 200);
+    assert.ok(!(await request('/destinations')).data.some((item) => item.id === id));
+    const used = await request(`/destinations/admin/${ids.destination}`, { token: tokens.platform, method: 'DELETE' });
+    assert.equal(used.status, 409);
+    assert.equal(used.data.message, 'Điểm đến đang được sử dụng và không thể xóa.');
+    assert.equal((await request(`/destinations/admin/${id}`, { token: tokens.company, method: 'DELETE' })).status, 403);
+    assert.equal((await request(`/destinations/admin/${id}`, { token: tokens.platform, method: 'DELETE' })).status, 200);
+    id = undefined;
+  } finally {
+    if (id) await db.query('DELETE FROM destinations WHERE id=$1 AND slug=$2', [id, slug]);
+  }
+});
+
+test('registration setting rejects new customers in Vietnamese and preserves login', { skip: !enabled }, async () => {
+  const email = `registration@${prefix}.invalid`;
+  const baseline = await request('/platform/settings', { token: tokens.platform });
+  assert.equal(baseline.status, 200);
+  assert.equal((await db.query('SELECT count(*)::int n FROM users WHERE email=$1', [email])).rows[0].n, 0);
+  let created = false;
+  try {
+    assert.equal((await request('/platform/settings', { token: tokens.platform, method: 'PATCH', body: { allowCustomerRegistration: false } })).status, 200);
+    const registration = { email, password, fullName: 'QA Registration' };
+    const denied = await request('/auth/register', { method: 'POST', body: registration });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.data.message, 'Hệ thống đang tạm ngừng tiếp nhận đăng ký tài khoản khách hàng mới.');
+    assert.equal((await request('/auth/login', { method: 'POST', body: { email: `customer@${prefix}.invalid`, password } })).status, 200);
+    assert.equal((await request('/platform/settings', { token: tokens.platform, method: 'PATCH', body: { allowCustomerRegistration: true } })).status, 200);
+    const accepted = await request('/auth/register', { method: 'POST', body: registration });
+    assert.equal(accepted.status, 201);
+    created = true;
+  } finally {
+    try {
+      const restored = await request('/platform/settings', { token: tokens.platform, method: 'PATCH', body: { allowCustomerRegistration: baseline.data.allowCustomerRegistration } });
+      assert.equal(restored.status, 200);
+    } finally {
+      if (created) await db.query('DELETE FROM users WHERE email=$1', [email]);
+    }
+  }
+});
+
+test('platform write endpoints reject other roles without changing data', { skip: !enabled }, async () => {
+  const before = await db.query(`SELECT (SELECT row_to_json(c) FROM companies c WHERE id=$1) company,
+    (SELECT row_to_json(c) FROM tour_categories c WHERE id=$2) category,
+    (SELECT row_to_json(d) FROM destinations d WHERE id=$3) destination,
+    (SELECT row_to_json(s) FROM platform_settings s WHERE id=1) settings`, [ids.otherCompany, ids.category, ids.destination]);
+  const actions = [
+    [`/companies/${ids.otherCompany}/approve`, 'PATCH'],
+    [`/companies/${ids.otherCompany}/status`, 'PATCH', { status: 'ACTIVE' }],
+    ['/categories', 'POST', { code: 'QA03_FORBIDDEN', name: 'Forbidden category' }],
+    [`/categories/${ids.category}`, 'PATCH', { name: 'Forbidden edit' }],
+    [`/categories/${ids.category}/status`, 'PATCH', { isActive: false }],
+    ['/destinations/admin', 'POST', { name: 'Forbidden', slug: 'qa03-forbidden', locationName: 'Da Lat', latitude: 11, longitude: 108 }],
+    [`/destinations/admin/${ids.destination}`, 'PATCH', { name: 'Forbidden edit' }],
+    [`/destinations/admin/${ids.destination}`, 'DELETE'],
+    ['/platform/settings', 'PATCH', { platformName: 'Forbidden edit' }],
+  ];
+  for (const [path, method, body] of actions) {
+    for (const token of [undefined, tokens.customer, tokens.company]) {
+      const response = await request(path, { token, method, body });
+      assert.equal(response.status, token ? 403 : 401, `${method} ${path}`);
+    }
+  }
+  const after = await db.query(`SELECT (SELECT row_to_json(c) FROM companies c WHERE id=$1) company,
+    (SELECT row_to_json(c) FROM tour_categories c WHERE id=$2) category,
+    (SELECT row_to_json(d) FROM destinations d WHERE id=$3) destination,
+    (SELECT row_to_json(s) FROM platform_settings s WHERE id=1) settings`, [ids.otherCompany, ids.category, ids.destination]);
+  assert.deepEqual(after.rows, before.rows);
+  assert.equal((await db.query("SELECT count(*)::int n FROM tour_categories WHERE code='QA03_FORBIDDEN'")).rows[0].n, 0);
+  assert.equal((await db.query("SELECT count(*)::int n FROM destinations WHERE slug='qa03-forbidden'")).rows[0].n, 0);
+});
+
+test('platform company lifecycle enforces active company and public booking eligibility', { skip: !enabled }, async () => {
+  await db.query("UPDATE companies SET status='PENDING' WHERE id=$1", [ids.otherCompany]);
+  const path = `/tours/public/${prefix}-other-company/${prefix}-suspended`;
+  assert.equal((await request('/companies/active-context', { token: tokens.otherCompany })).status, 403);
+  assert.equal((await request(`/companies/${ids.otherCompany}/approve`, { token: tokens.platform, method: 'PATCH' })).status, 200);
+  assert.equal((await request('/companies/active-context', { token: tokens.otherCompany })).status, 200);
+  assert.equal((await request(path)).status, 200);
+  assert.equal((await request(`/companies/${ids.otherCompany}/status`, { token: tokens.platform, method: 'PATCH', body: { status: 'SUSPENDED' } })).status, 200);
+  assert.equal((await request('/companies/active-context', { token: tokens.otherCompany })).status, 403);
+  assert.equal((await request(path)).status, 404);
+  const booking = await request('/bookings', { token: tokens.customer, method: 'POST', body: { tourDepartureId: ids.suspendedDeparture, guestCount: 1, contactName: 'QA Customer', contactEmail: `customer@${prefix}.invalid` } });
+  assert.notEqual(booking.status, 201);
+  assert.equal((await request(`/companies/${ids.otherCompany}/status`, { token: tokens.platform, method: 'PATCH', body: { status: 'ACTIVE' } })).status, 200);
+  assert.equal((await request(path)).status, 200);
+});
+
+test('platform category and settings writes validate and restore fixture state', { skip: !enabled }, async () => {
+  const settings = await request('/platform/settings', { token: tokens.platform });
+  const code = 'QA03_PLATFORM_TEST';
+  let categoryId;
+  try {
+    const created = await request('/categories', { token: tokens.platform, method: 'POST', body: { code, name: 'QA03 Platform Category' } });
+    assert.equal(created.status, 201); categoryId = created.data.id;
+    assert.equal((await request('/categories', { token: tokens.platform, method: 'POST', body: { code, name: 'QA03 Different' } })).status, 409);
+    assert.equal((await request('/categories', { token: tokens.platform, method: 'POST', body: { code: '', name: '' } })).status, 400);
+    assert.equal((await request(`/categories/${categoryId}`, { token: tokens.platform, method: 'PATCH', body: { name: 'QA03 Category Updated' } })).status, 200);
+    assert.equal((await request(`/categories/${categoryId}/status`, { token: tokens.platform, method: 'PATCH', body: { isActive: false } })).status, 200);
+    assert.ok(!(await request('/categories')).data.some((item) => item.id === categoryId));
+    assert.equal((await request(`/categories/${categoryId}/status`, { token: tokens.platform, method: 'PATCH', body: { isActive: true } })).status, 200);
+    assert.ok((await request('/categories')).data.some((item) => item.id === categoryId));
+    assert.equal((await request('/platform/settings', { token: tokens.platform, method: 'PATCH', body: { roleCode: 'PLATFORM_ADMIN' } })).status, 400);
+    assert.equal((await request('/platform/settings', { token: tokens.platform, method: 'PATCH', body: { supportEmail: 'invalid' } })).status, 400);
+    assert.equal((await request('/platform/settings', { token: tokens.platform, method: 'PATCH', body: { platformName: 'QA03 Platform' } })).status, 200);
+    const changed = await request('/platform/settings', { token: tokens.platform });
+    assert.equal(changed.data.platformName, 'QA03 Platform');
+    assert.equal(changed.data.maintenanceMode, settings.data.maintenanceMode);
+  } finally {
+    try { assert.equal((await request('/platform/settings', { token: tokens.platform, method: 'PATCH', body: { platformName: settings.data.platformName } })).status, 200); }
+    finally { if (categoryId) await db.query('DELETE FROM tour_categories WHERE id=$1 AND code=$2', [categoryId, code]); }
+  }
 });

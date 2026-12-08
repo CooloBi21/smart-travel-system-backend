@@ -35,7 +35,7 @@ export class AuthService {
 
     if (!settings.allowCustomerRegistration) {
       throw new ForbiddenException(
-        'Customer registration is currently disabled.',
+        'Hệ thống đang tạm ngừng tiếp nhận đăng ký tài khoản khách hàng mới.',
       );
     }
 

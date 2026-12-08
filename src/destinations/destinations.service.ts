@@ -1,7 +1,9 @@
 import {
   Injectable,
   NotFoundException,
+  ConflictException,
 } from '@nestjs/common';
+import { CreateDestinationDto, UpdateDestinationDto } from './dto/destination.dto';
 
 import {
   DestinationsRepository,
@@ -30,6 +32,38 @@ export class DestinationsService {
 
   async getAllActive(): Promise<DestinationRecord[]> {
     return this.destinationsRepository.findAllActive();
+  }
+
+  getAll() { return this.destinationsRepository.findAll(); }
+
+  async createAdmin(dto: CreateDestinationDto) {
+    try {
+      return await this.destinationsRepository.create({ ...dto, name: dto.name.trim(), locationName: dto.locationName.trim(), description: dto.description?.trim() || null });
+    } catch (error) { this.handleDatabaseError(error); }
+  }
+
+  async updateAdmin(id: number, dto: UpdateDestinationDto) {
+    try {
+      const result = await this.destinationsRepository.update(id, { ...dto, name: dto.name?.trim(), locationName: dto.locationName?.trim() });
+      if (!result) throw new NotFoundException('Destination not found.');
+      return result;
+    } catch (error) { this.handleDatabaseError(error); }
+  }
+
+  async removeAdmin(id: number) {
+    try {
+      const result = await this.destinationsRepository.deleteUnused(id);
+      if (result === 'missing') throw new NotFoundException('Destination not found.');
+      if (result === 'used') throw new ConflictException('Điểm đến đang được sử dụng và không thể xóa.');
+      return { message: 'Destination deleted.' };
+    } catch (error) { this.handleDatabaseError(error); }
+  }
+
+  private handleDatabaseError(error: unknown): never {
+    const code = (error as { code?: string })?.code;
+    if (code === '23505') throw new ConflictException('Slug điểm đến đã tồn tại.');
+    if (code === '23503') throw new ConflictException('Điểm đến đang được sử dụng và không thể xóa.');
+    throw error;
   }
 
   async getById(

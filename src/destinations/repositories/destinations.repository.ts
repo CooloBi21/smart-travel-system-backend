@@ -40,6 +40,27 @@ export class DestinationsRepository {
     private readonly databaseService: DatabaseService,
   ) {}
 
+  async findAll(): Promise<DestinationRecord[]> {
+    const result = await this.databaseService.query<DestinationRecord>(`SELECT id, name, slug, description,
+      location_name AS "locationName", latitude::double precision AS latitude,
+      longitude::double precision AS longitude, status, created_at AS "createdAt", updated_at AS "updatedAt"
+      FROM destinations ORDER BY name, id`);
+    return result.rows;
+  }
+
+  async deleteUnused(id: number): Promise<'deleted' | 'missing' | 'used'> {
+    return this.databaseService.withTransaction(async (client) => {
+      const locked = await client.query('SELECT id FROM destinations WHERE id=$1 FOR UPDATE', [id]);
+      if (!locked.rowCount) return 'missing';
+      const refs = await client.query(`SELECT EXISTS(SELECT 1 FROM tours WHERE destination_id=$1)
+        OR EXISTS(SELECT 1 FROM user_preferences WHERE preferred_destination_id=$1)
+        OR EXISTS(SELECT 1 FROM destination_sources WHERE destination_id=$1) AS used`, [id]);
+      if (refs.rows[0].used) return 'used';
+      await client.query('DELETE FROM destinations WHERE id=$1', [id]);
+      return 'deleted';
+    });
+  }
+
   async findAllActive(): Promise<DestinationRecord[]> {
     const result =
       await this.databaseService.query<DestinationRecord>(

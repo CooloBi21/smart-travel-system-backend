@@ -6,13 +6,13 @@ import {
 } from 'class-validator';
 
 export class CreateCategoryDto {
-  @IsString()
-  @IsNotEmpty()
+  @IsString({ message: 'Mã danh mục là bắt buộc.' })
+  @IsNotEmpty({ message: 'Mã danh mục là bắt buộc.' })
   @MaxLength(50)
   code!: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @IsString({ message: 'Tên danh mục là bắt buộc.' })
+  @IsNotEmpty({ message: 'Tên danh mục là bắt buộc.' })
   @MaxLength(150)
   name!: string;
 
