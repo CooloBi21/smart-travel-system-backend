@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
+import { requireActiveTravelStyle } from '../../travel-styles/travel-style.validation';
 
 export type TourStatus =
   | 'DRAFT'
@@ -7,12 +8,7 @@ export type TourStatus =
   | 'PAUSED'
   | 'ARCHIVED';
 
-export type TourTravelStyle =
-  | 'BEACH'
-  | 'CULTURE'
-  | 'EXPLORE'
-  | 'RELAX'
-  | 'ADVENTURE';
+export type TourTravelStyle = string;
 
 export interface TourRecord {
   id: number;
@@ -59,7 +55,7 @@ export interface UpdateTourInput {
   slug: string;
   description: string | null;
   durationDays: number;
-  travelStyle: TourTravelStyle;
+  travelStyle?: TourTravelStyle;
   cancellationPolicy: string | null;
 }
 
@@ -273,102 +269,119 @@ export class ToursRepository {
     companyId: number,
     input: UpdateTourInput,
   ): Promise<TourRecord | null> {
-    return this.databaseService.withTransaction(async (client) => {
-      const lockedTour = await client.query<{
-        id: number;
-      }>(
-        `
-          SELECT id
-          FROM public.tours
-          WHERE id = $1
-            AND company_id = $2
-          FOR UPDATE
-        `,
-        [id, companyId],
-      );
+    return this.databaseService.withTransaction(
+      async (client) => {
+        const lockedTour = await client.query<{
+          id: number;
+          travel_style: TourTravelStyle;
+        }>(
+          `
+            SELECT id, travel_style
+            FROM public.tours
+            WHERE id = $1
+              AND company_id = $2
+            FOR UPDATE
+          `,
+          [id, companyId],
+        );
 
-      if (!lockedTour.rows[0]) {
-        return null;
-      }
+        const currentTour = lockedTour.rows[0];
 
-      const result = await client.query<{
-      id: number;
-      company_id: number;
-      destination_id: number;
-      category_id: number;
-      title: string;
-      slug: string;
-      description: string | null;
-      duration_days: number;
-      travel_style: TourTravelStyle;
-      cancellation_policy: string | null;
-      status: TourStatus;
-      published_at: Date | null;
-      created_at: Date;
-      updated_at: Date;
-      }>(
-        `
-        UPDATE public.tours AS tour
-        SET
-          destination_id = $3,
-          category_id = $4,
-          title = $5,
-          slug = $6,
-          description = $7,
-          duration_days = $8,
-          travel_style = $9,
-          cancellation_policy = $10,
-          updated_at = now()
-        WHERE id = $1
-          AND company_id = $2
-          AND (
-            tour.duration_days = $8
-            OR NOT EXISTS (
-              SELECT 1
-              FROM public.tour_departures td
-              INNER JOIN public.bookings b
-                ON b.tour_departure_id = td.id
-              WHERE td.tour_id = tour.id
-            )
-          )
-        RETURNING
-          id,
-          company_id,
-          destination_id,
-          category_id,
-          title,
-          slug,
-          description,
-          duration_days,
-          travel_style,
-          cancellation_policy,
-          status,
-          published_at,
-          created_at,
-          updated_at
-        `,
-        [
-          id,
-          companyId,
-          input.destinationId,
-          input.categoryId,
-          input.title,
-          input.slug,
-          input.description,
-          input.durationDays,
-          input.travelStyle,
-          input.cancellationPolicy,
-        ],
-      );
+        if (!currentTour) {
+          return null;
+        }
 
-      const tour = result.rows[0];
+        const travelStyle =
+          input.travelStyle === undefined
+            ? currentTour.travel_style
+            : input.travelStyle;
 
-      if (!tour) {
-        return null;
-      }
+        if (travelStyle !== currentTour.travel_style) {
+          await requireActiveTravelStyle(
+            client,
+            travelStyle,
+          );
+        }
 
-      return this.mapTour(tour);
-    });
+        const result = await client.query<{
+          id: number;
+          company_id: number;
+          destination_id: number;
+          category_id: number;
+          title: string;
+          slug: string;
+          description: string | null;
+          duration_days: number;
+          travel_style: TourTravelStyle;
+          cancellation_policy: string | null;
+          status: TourStatus;
+          published_at: Date | null;
+          created_at: Date;
+          updated_at: Date;
+        }>(
+          `
+            UPDATE public.tours AS tour
+            SET
+              destination_id = $3,
+              category_id = $4,
+              title = $5,
+              slug = $6,
+              description = $7,
+              duration_days = $8,
+              travel_style = $9,
+              cancellation_policy = $10,
+              updated_at = now()
+            WHERE id = $1
+              AND company_id = $2
+              AND (
+                tour.duration_days = $8
+                OR NOT EXISTS (
+                  SELECT 1
+                  FROM public.tour_departures td
+                  INNER JOIN public.bookings b
+                    ON b.tour_departure_id = td.id
+                  WHERE td.tour_id = tour.id
+                )
+              )
+            RETURNING
+              id,
+              company_id,
+              destination_id,
+              category_id,
+              title,
+              slug,
+              description,
+              duration_days,
+              travel_style,
+              cancellation_policy,
+              status,
+              published_at,
+              created_at,
+              updated_at
+          `,
+          [
+            id,
+            companyId,
+            input.destinationId,
+            input.categoryId,
+            input.title,
+            input.slug,
+            input.description,
+            input.durationDays,
+            travelStyle,
+            input.cancellationPolicy,
+          ],
+        );
+
+        const tour = result.rows[0];
+
+        if (!tour) {
+          return null;
+        }
+
+        return this.mapTour(tour);
+      },
+    );
   }
 
   async updateStatusByIdAndCompanyId(
@@ -639,85 +652,94 @@ export class ToursRepository {
   async create(
     input: CreateTourInput,
   ): Promise<TourRecord> {
-    const result = await this.databaseService.query<{
-      id: number;
-      company_id: number;
-      destination_id: number;
-      category_id: number;
-      title: string;
-      slug: string;
-      description: string | null;
-      duration_days: number;
-      travel_style: TourTravelStyle;
-      cancellation_policy: string | null;
-      status: TourStatus;
-      published_at: Date | null;
-      created_at: Date;
-      updated_at: Date;
-    }>(
-      `
-        INSERT INTO public.tours (
-          company_id,
-          destination_id,
-          category_id,
-          title,
-          slug,
-          description,
-          duration_days,
-          travel_style,
-          cancellation_policy,
-          status
-        )
-        VALUES (
-          $1,
-          $2,
-          $3,
-          $4,
-          $5,
-          $6,
-          $7,
-          $8,
-          $9,
-          'DRAFT'
-        )
-        RETURNING
-          id,
-          company_id,
-          destination_id,
-          category_id,
-          title,
-          slug,
-          description,
-          duration_days,
-          travel_style,
-          cancellation_policy,
-          status,
-          published_at,
-          created_at,
-          updated_at
-      `,
-      [
-        input.companyId,
-        input.destinationId,
-        input.categoryId,
-        input.title,
-        input.slug,
-        input.description,
-        input.durationDays,
-        input.travelStyle,
-        input.cancellationPolicy,
-      ],
+    return this.databaseService.withTransaction(
+      async (client) => {
+        await requireActiveTravelStyle(
+          client,
+          input.travelStyle,
+        );
+
+        const result = await client.query<{
+          id: number;
+          company_id: number;
+          destination_id: number;
+          category_id: number;
+          title: string;
+          slug: string;
+          description: string | null;
+          duration_days: number;
+          travel_style: TourTravelStyle;
+          cancellation_policy: string | null;
+          status: TourStatus;
+          published_at: Date | null;
+          created_at: Date;
+          updated_at: Date;
+        }>(
+          `
+            INSERT INTO public.tours (
+              company_id,
+              destination_id,
+              category_id,
+              title,
+              slug,
+              description,
+              duration_days,
+              travel_style,
+              cancellation_policy,
+              status
+            )
+            VALUES (
+              $1,
+              $2,
+              $3,
+              $4,
+              $5,
+              $6,
+              $7,
+              $8,
+              $9,
+              'DRAFT'
+            )
+            RETURNING
+              id,
+              company_id,
+              destination_id,
+              category_id,
+              title,
+              slug,
+              description,
+              duration_days,
+              travel_style,
+              cancellation_policy,
+              status,
+              published_at,
+              created_at,
+              updated_at
+          `,
+          [
+            input.companyId,
+            input.destinationId,
+            input.categoryId,
+            input.title,
+            input.slug,
+            input.description,
+            input.durationDays,
+            input.travelStyle,
+            input.cancellationPolicy,
+          ],
+        );
+
+        const tour = result.rows[0];
+
+        if (!tour) {
+          throw new Error(
+            'Tour creation returned no data.',
+          );
+        }
+
+        return this.mapTour(tour);
+      },
     );
-
-    const tour = result.rows[0];
-
-    if (!tour) {
-      throw new Error(
-        'Tour creation returned no data.',
-      );
-    }
-
-    return this.mapTour(tour);
   }
 
   private mapTour(row: {

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { DatabaseService } from '../../database/database.service';
+import { requireActiveTravelStyle } from '../../travel-styles/travel-style.validation';
 
 export interface UserPreferenceRecord {
   userId: number;
@@ -116,44 +117,114 @@ export class RecommendationRepository {
   async upsertUserPreferences(
     preference: UserPreferenceRecord,
   ): Promise<UserPreferenceRecord | null> {
-    const result = await this.databaseService.query<UserPreferenceRecord>(
-      `
-        INSERT INTO public.user_preferences (
-          user_id, preferred_category_id, preferred_destination_id,
-          budget_min, budget_max, preferred_duration_days,
-          travel_style, travel_with
-        )
-        SELECT $1, $2, $3, $4, $5, $6, $7, $8
-        FROM public.users u
-        INNER JOIN public.roles r ON r.id = u.role_id
-        WHERE u.id = $1 AND u.is_active = TRUE AND r.code = 'CUSTOMER'
-        ON CONFLICT (user_id) DO UPDATE SET
-          preferred_category_id = EXCLUDED.preferred_category_id,
-          preferred_destination_id = EXCLUDED.preferred_destination_id,
-          budget_min = EXCLUDED.budget_min,
-          budget_max = EXCLUDED.budget_max,
-          preferred_duration_days = EXCLUDED.preferred_duration_days,
-          travel_style = EXCLUDED.travel_style,
-          travel_with = EXCLUDED.travel_with
-        RETURNING user_id AS "userId",
-          preferred_category_id AS "preferredCategoryId",
-          preferred_destination_id AS "preferredDestinationId",
-          budget_min AS "budgetMin", budget_max AS "budgetMax",
-          preferred_duration_days AS "preferredDurationDays",
-          travel_style AS "travelStyle", travel_with AS "travelWith"
-      `,
-      [
-        preference.userId,
-        preference.preferredCategoryId,
-        preference.preferredDestinationId,
-        preference.budgetMin,
-        preference.budgetMax,
-        preference.preferredDurationDays,
-        preference.travelStyle,
-        preference.travelWith,
-      ],
+    return this.databaseService.withTransaction(
+      async (client) => {
+        const customer = await client.query<{
+          id: number;
+        }>(
+          `
+            SELECT u.id
+            FROM public.users u
+            INNER JOIN public.roles r
+              ON r.id = u.role_id
+            WHERE u.id = $1
+              AND u.is_active = TRUE
+              AND r.code = 'CUSTOMER'
+            FOR NO KEY UPDATE OF u
+          `,
+          [preference.userId],
+        );
+
+        if (!customer.rows[0]) {
+          return null;
+        }
+
+        const current = await client.query<{
+          travel_style: string | null;
+        }>(
+          `
+            SELECT travel_style
+            FROM public.user_preferences
+            WHERE user_id = $1
+            FOR UPDATE
+          `,
+          [preference.userId],
+        );
+
+        const currentStyle =
+          current.rows[0]?.travel_style ?? null;
+
+        if (
+          preference.travelStyle !== null &&
+          preference.travelStyle !== currentStyle
+        ) {
+          await requireActiveTravelStyle(
+            client,
+            preference.travelStyle,
+          );
+        }
+
+        const result =
+          await client.query<UserPreferenceRecord>(
+            `
+              INSERT INTO public.user_preferences (
+                user_id,
+                preferred_category_id,
+                preferred_destination_id,
+                budget_min,
+                budget_max,
+                preferred_duration_days,
+                travel_style,
+                travel_with
+              )
+              SELECT
+                $1, $2, $3, $4,
+                $5, $6, $7, $8
+              FROM public.users u
+              INNER JOIN public.roles r
+                ON r.id = u.role_id
+              WHERE u.id = $1
+                AND u.is_active = TRUE
+                AND r.code = 'CUSTOMER'
+              ON CONFLICT (user_id) DO UPDATE SET
+                preferred_category_id =
+                  EXCLUDED.preferred_category_id,
+                preferred_destination_id =
+                  EXCLUDED.preferred_destination_id,
+                budget_min = EXCLUDED.budget_min,
+                budget_max = EXCLUDED.budget_max,
+                preferred_duration_days =
+                  EXCLUDED.preferred_duration_days,
+                travel_style = EXCLUDED.travel_style,
+                travel_with = EXCLUDED.travel_with
+              RETURNING
+                user_id AS "userId",
+                preferred_category_id
+                  AS "preferredCategoryId",
+                preferred_destination_id
+                  AS "preferredDestinationId",
+                budget_min AS "budgetMin",
+                budget_max AS "budgetMax",
+                preferred_duration_days
+                  AS "preferredDurationDays",
+                travel_style AS "travelStyle",
+                travel_with AS "travelWith"
+            `,
+            [
+              preference.userId,
+              preference.preferredCategoryId,
+              preference.preferredDestinationId,
+              preference.budgetMin,
+              preference.budgetMax,
+              preference.preferredDurationDays,
+              preference.travelStyle,
+              preference.travelWith,
+            ],
+          );
+
+        return result.rows[0] ?? null;
+      },
     );
-    return result.rows[0] ?? null;
   }
 
   async areActiveReferences(

@@ -4,6 +4,9 @@ import {
   IsInt,
   IsNumber,
   IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
   Max,
   Min,
 } from 'class-validator';
@@ -45,7 +48,15 @@ export class UpdatePreferencesDto {
   preferredDurationDays?: number | null;
 
   @IsOptional()
-  @IsIn(['BEACH', 'CULTURE', 'EXPLORE', 'RELAX', 'ADVENTURE', null])
+  @IsString({
+    message: 'Mã phong cách du lịch phải là chuỗi.',
+  })
+  @MaxLength(30, {
+    message: 'Mã phong cách du lịch không được vượt quá 30 ký tự.',
+  })
+  @Matches(/^[A-Z][A-Z0-9_]*$/, {
+    message: 'Mã phong cách du lịch không hợp lệ.',
+  })
   travelStyle?: string | null;
 
   @IsOptional()

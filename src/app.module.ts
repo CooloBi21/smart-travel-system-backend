@@ -13,6 +13,7 @@ import { RecommendationModule } from './recommendation/recommendation.module';
 import { IngestionModule } from './ingestion/ingestion.module';
 import { DestinationsModule } from './destinations/destinations.module';
 import { CategoriesModule } from './categories/categories.module';
+import { TravelStylesModule } from './travel-styles/travel-styles.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { AiModule } from './ai/ai.module';
 import { ChatbotModule } from './chatbot/chatbot.module';
@@ -38,6 +39,7 @@ import { FavoritesModule } from './favorites/favorites.module';
     IngestionModule,
     DestinationsModule,
     CategoriesModule,
+    TravelStylesModule,
     AnalyticsModule,
     AiModule,
     ChatbotModule,

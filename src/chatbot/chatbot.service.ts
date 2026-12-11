@@ -7,6 +7,7 @@ import {
 
 import { RecommendationService } from '../recommendation/recommendation.service';
 import { DeparturesRepository } from '../departures/repositories/departures.repository';
+import { TravelStylesService } from '../travel-styles/travel-styles.service';
 
 import {
   ChatbotRepository,
@@ -112,6 +113,7 @@ export class ChatbotService {
     private readonly chatbotRepository: ChatbotRepository,
     private readonly recommendationService: RecommendationService,
     private readonly departuresRepository: DeparturesRepository,
+    private readonly travelStylesService: TravelStylesService,
   ) {}
 
   async generateResponse(
@@ -166,8 +168,9 @@ export class ChatbotService {
     );
 
     // Các tiêu chí mới nhất trong hội thoại sẽ cập nhật tiêu chí cũ.
+    const styles = await this.travelStylesService.getAll();
     const constraints =
-      this.extractConstraints(recentMessages);
+      this.extractConstraints(recentMessages, styles);
 
     // Hàm này dùng hồ sơ sở thích, lịch sử tour, yêu thích
     // và hành vi của khách hàng; không tạo recommendation run
@@ -387,6 +390,7 @@ export class ChatbotService {
 
   private extractConstraints(
     messages: ChatMessageRecord[],
+    styles: { code: string; name: string }[] = [],
   ): ChatConstraints {
     const constraints: ChatConstraints = {
       budgetMin: null,
@@ -442,6 +446,21 @@ export class ChatbotService {
         constraints.travelStyleLabel = styleGroups
           .map((group) => group.label)
           .join(' / ');
+      }
+
+      const dynamicStyles = styles.filter((style) => {
+        const code = this.normalizeText(style.code);
+        const name = this.normalizeText(style.name);
+        const words = ` ${text.replace(/[^a-z0-9_]+/g, ' ')} `;
+        return [code, name].some((value) => value.length >= 2 &&
+          words.includes(` ${value.replace(/[^a-z0-9_]+/g, ' ')} `));
+      });
+      if (dynamicStyles.length > 0) {
+        constraints.travelKeywords = [...new Set([
+          ...constraints.travelKeywords,
+          ...dynamicStyles.flatMap((style) => [style.code, style.name]),
+        ])];
+        constraints.travelStyleLabel = dynamicStyles.map((style) => style.name).join(' / ');
       }
 
       const dateWindow = this.parseDeparturePeriod(text);

@@ -518,9 +518,7 @@ export class ToursService {
                 : currentTour.description,
             durationDays:
               requestedDurationDays,
-            travelStyle:
-              dto.travelStyle ??
-              currentTour.travelStyle,
+            travelStyle: dto.travelStyle,
             cancellationPolicy:
               dto.cancellationPolicy !== undefined
                 ? dto.cancellationPolicy?.trim() || null

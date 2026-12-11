@@ -4,6 +4,7 @@ const { Client } = require('pg');
 const { crawlSources } = require('./vietnam-tour-sources');
 const { normalizeAndDeduplicate } = require('./vietnam-tour-normalizer');
 const { DESTINATIONS: PLANNED_DESTINATIONS } = require('../seeds/seed-vietnam-destinations');
+const { requireActiveTravelStyle } = require('../scripts/validate-travel-style');
 
 const EXPECTED_DATABASE = 'smart_travel_system_v2';
 const APPLY_CONFIRMATION = 'APPLY_STS_CRAWLED_CATALOG';
@@ -164,6 +165,9 @@ async function planAndImport(client, context, items, apply) {
       summary.SKIP.tours += 1;
       summary.SKIP.unchangedTours += 1;
       continue;
+    }
+    if (!existing || existing.travel_style !== item.travelStyle) {
+      await requireActiveTravelStyle(client, item.travelStyle, apply);
     }
     summary[existing ? 'UPDATE' : 'INSERT'].tours += 1;
     if (!apply) continue;

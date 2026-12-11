@@ -2288,7 +2288,7 @@ test('tour update transaction locks ownership and protects duration history race
       statements.push({ text, params });
 
       if (text.includes('SELECT id') && text.includes('FOR UPDATE')) {
-        return { rows: [{ id: 5 }] };
+        return { rows: [{ id: 5, travel_style: 'EXPLORE' }] };
       }
       if (text.includes('UPDATE public.tours AS tour')) {
         return { rows: [] };

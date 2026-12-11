@@ -1,6 +1,5 @@
 import { Transform } from 'class-transformer';
 import {
-  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -10,12 +9,7 @@ import {
   MinLength,
 } from 'class-validator';
 
-export type TravelStyle =
-  | 'BEACH'
-  | 'CULTURE'
-  | 'EXPLORE'
-  | 'RELAX'
-  | 'ADVENTURE';
+export type TravelStyle = string;
 
 export class CreateTourDto {
   @IsInt()
@@ -59,14 +53,15 @@ export class CreateTourDto {
   @Min(1)
   durationDays!: number;
 
-  @IsString()
-  @IsIn([
-    'BEACH',
-    'CULTURE',
-    'EXPLORE',
-    'RELAX',
-    'ADVENTURE',
-  ])
+  @IsString({
+    message: 'Mã phong cách du lịch phải là chuỗi.',
+  })
+  @MaxLength(30, {
+    message: 'Mã phong cách du lịch không được vượt quá 30 ký tự.',
+  })
+  @Matches(/^[A-Z][A-Z0-9_]*$/, {
+    message: 'Mã phong cách du lịch không hợp lệ.',
+  })
   travelStyle!: TravelStyle;
 
   @IsOptional()

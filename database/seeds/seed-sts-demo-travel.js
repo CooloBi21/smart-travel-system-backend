@@ -3,6 +3,7 @@ require('dotenv').config({ quiet: true });
 const bcrypt = require('bcryptjs');
 const { Client } = require('pg');
 const { COMPANIES, TOURS } = require('./sts-demo-catalog');
+const { requireActiveTravelStyle } = require('../scripts/validate-travel-style');
 
 const EXPECTED_DATABASE = 'smart_travel_system_v2';
 const APPLY_CONFIRMATION = 'APPLY_STS_DEMO_DATA';
@@ -313,6 +314,9 @@ async function processTour(client, companyId, tour, summary, apply) {
   const destinationId = await resolveReference(client,'destinations','slug',tour.destinationSlug,"status='ACTIVE'");
   const categoryId = await resolveReference(client,'tour_categories','code',tour.categoryCode,'is_active=TRUE');
   const desiredTour = { ...tour, destinationId, categoryId, status: 'PUBLISHED' };
+  if (!existing || existing.travel_style !== tour.travelStyle) {
+    await requireActiveTravelStyle(client, tour.travelStyle, apply);
+  }
   const tourAction = classify(summary, 'tours', existing, desiredTour, [
     ['destination_id','destinationId',normalizeNumber],['category_id','categoryId',normalizeNumber],
     ['title','title'],['description','description'],['duration_days','durationDays',normalizeNumber],
