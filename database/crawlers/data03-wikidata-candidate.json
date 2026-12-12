@@ -1,0 +1,844 @@
+{
+  "source": "https://www.wikidata.org/w/api.php",
+  "candidates": [
+    {
+      "name": "Hà Nội",
+      "qid": "Q1858",
+      "description": "thủ đô của Việt Nam",
+      "latitude": 21.0245,
+      "longitude": 105.84117,
+      "source": "https://www.wikidata.org/wiki/Q1858",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:36:37.083Z"
+    },
+    {
+      "name": "Vịnh Hạ Long",
+      "qid": "Q190128",
+      "description": "vịnh ở thành phố Quảng Ninh, Việt Nam",
+      "latitude": 20.9,
+      "longitude": 107.2,
+      "source": "https://www.wikidata.org/wiki/Q190128",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:49:21.929Z",
+      "types": [
+        "Q39594"
+      ],
+      "verifiedKind": "bay",
+      "wikivoyage": "https://vi.wikivoyage.org/wiki/V%E1%BB%8Bnh_H%E1%BA%A1_Long"
+    },
+    {
+      "name": "Huế",
+      "qid": "Q36399",
+      "description": "thành phố trực thuộc trung ương của Việt Nam",
+      "latitude": 16.46388888888889,
+      "longitude": 107.58666666666667,
+      "source": "https://www.wikidata.org/wiki/Q36399",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:49:21.942Z",
+      "types": [
+        "Q1381899",
+        "Q515",
+        "Q27554677",
+        "Q2824648"
+      ],
+      "verifiedKind": "city",
+      "wikivoyage": "https://vi.wikivoyage.org/wiki/Hu%E1%BA%BF"
+    },
+    {
+      "name": "Đà Nẵng",
+      "qid": "Q25282",
+      "description": "thành phố trực thuộc trung ương của Việt Nam",
+      "latitude": 16.069444444444443,
+      "longitude": 108.20972222222223,
+      "source": "https://www.wikidata.org/wiki/Q25282",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:49:21.942Z",
+      "types": [
+        "Q1381899",
+        "Q515",
+        "Q1549591"
+      ],
+      "verifiedKind": "city",
+      "wikivoyage": "https://vi.wikivoyage.org/wiki/%C4%90%C3%A0_N%E1%BA%B5ng"
+    },
+    {
+      "name": "Hội An",
+      "qid": "Q36160",
+      "description": "thành phố thuộc tỉnh Quảng Nam cũ",
+      "latitude": 15.877669444444445,
+      "longitude": 108.33265,
+      "source": "https://www.wikidata.org/wiki/Q36160",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:49:21.942Z",
+      "types": [
+        "Q3249005",
+        "Q1549591",
+        "Q2264924",
+        "Q2112349"
+      ],
+      "verifiedKind": "city",
+      "wikivoyage": "https://vi.wikivoyage.org/wiki/H%E1%BB%99i_An"
+    }
+  ],
+  "failures": [
+    {
+      "name": "Hạ Long",
+      "reason": "ambiguous or unverified match (3)"
+    },
+    {
+      "name": "Cát Bà",
+      "reason": "ambiguous or unverified match (2)"
+    },
+    {
+      "name": "Sa Pa",
+      "reason": "ambiguous or unverified match (2)"
+    },
+    {
+      "name": "Hà Giang",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Cao Bằng",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Ninh Bình",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Mộc Châu",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Mai Châu",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Tam Đảo",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Huế",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Đà Nẵng",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Hội An",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Phong Nha - Kẻ Bàng",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Quy Nhơn",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Nha Trang",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Phú Yên",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Đà Lạt",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Buôn Ma Thuột",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Mũi Né",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Thành phố Hồ Chí Minh",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Vũng Tàu",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Côn Đảo",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Phú Quốc",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Cần Thơ",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Bến Tre",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Châu Đốc",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Tây Ninh",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Cà Mau",
+      "reason": "HTTP 429"
+    },
+    {
+      "name": "Đồng Tháp",
+      "reason": "HTTP 429"
+    }
+  ],
+  "observations": [
+    {
+      "requestedId": "Q25281",
+      "resolvedId": "Q25281",
+      "requestedName": "Đà Lạt",
+      "labelVi": "Đà Lạt",
+      "labelEn": "Đà Lạt",
+      "descriptionVi": "thành phố tỉnh lỵ cũ của tỉnh Lâm Đồng",
+      "descriptionEn": "former provincial city and capital of Lâm Đồng province, Vietnam",
+      "countries": [
+        "Q185682",
+        "Q180573",
+        "Q881"
+      ],
+      "administrative": [
+        "Q36721"
+      ],
+      "latitude": 11.94,
+      "longitude": 108.4375,
+      "types": [
+        "Q515",
+        "Q3249005",
+        "Q15642541"
+      ],
+      "images": [
+        "Dalat market, Vietnam.jpg",
+        "Cathedral of Da Lat 05.jpg"
+      ],
+      "wikivoyage": "Đà Lạt",
+      "source": "https://www.wikidata.org/wiki/Q25281",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:59:37.686Z"
+    },
+    {
+      "requestedId": "Q7395483",
+      "resolvedId": "Q7395483",
+      "requestedName": "Sa Pa",
+      "labelVi": "Sa Pa",
+      "labelEn": "Sa Pa",
+      "descriptionVi": "thị xã cũ thuộc tỉnh Lào Cai",
+      "descriptionEn": "old town of Lao Cai province, Vietnam",
+      "countries": [
+        "Q881"
+      ],
+      "administrative": [
+        "Q36446"
+      ],
+      "latitude": 22.335701,
+      "longitude": 103.841689,
+      "types": [
+        "Q2582669",
+        "Q2112349"
+      ],
+      "images": [
+        "Đỉnh sapa tại tháp viba sương mù - panoramio.jpg"
+      ],
+      "wikivoyage": "Sa Pa",
+      "source": "https://www.wikidata.org/wiki/Q7395483",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:59:37.702Z"
+    },
+    {
+      "requestedId": "Q993402",
+      "resolvedId": "Q993402",
+      "requestedName": "Cát Bà",
+      "labelVi": "Cát Bà",
+      "labelEn": "Cát Bà Island",
+      "descriptionVi": "đảo ở Hải Phòng, Việt Nam",
+      "descriptionEn": "island in Haiphong, Vietnam",
+      "countries": [
+        "Q881"
+      ],
+      "administrative": [
+        "Q5051032"
+      ],
+      "latitude": 20.8,
+      "longitude": 106.99972222222,
+      "types": [
+        "Q23442"
+      ],
+      "images": [
+        "Cat Ba Vietnam-Feb06.jpg"
+      ],
+      "wikivoyage": "Cát Bà",
+      "source": "https://www.wikidata.org/wiki/Q993402",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:59:37.702Z"
+    },
+    {
+      "requestedId": "Q146695",
+      "resolvedId": "Q146695",
+      "requestedName": "Phú Quốc",
+      "labelVi": "Phú Quốc",
+      "labelEn": "Phú Quốc",
+      "descriptionVi": "đặc khu thuộc tỉnh An Giang và là đảo có diện tích lớn nhất Việt Nam.",
+      "descriptionEn": "Special zone of An Giang province, Vietnam",
+      "countries": [
+        "Q881"
+      ],
+      "administrative": [
+        "Q36592"
+      ],
+      "latitude": 10.228888888889,
+      "longitude": 103.95722222222,
+      "types": [
+        "Q23442",
+        "Q3249005",
+        "Q134999516"
+      ],
+      "images": [
+        "Bai-sao-phu-quoc-tuonglamphotos.jpg"
+      ],
+      "wikivoyage": "Phú Quốc",
+      "source": "https://www.wikidata.org/wiki/Q146695",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:59:37.702Z"
+    },
+    {
+      "requestedId": "Q19491",
+      "resolvedId": "Q19491",
+      "requestedName": "Nha Trang",
+      "labelVi": "Nha Trang",
+      "labelEn": "Nha Trang",
+      "descriptionVi": "thành phố tỉnh lỵ cũ thuộc tỉnh Khánh Hòa",
+      "descriptionEn": "city of Vietnam, capital of the Khánh Hòa Province",
+      "countries": [
+        "Q881"
+      ],
+      "administrative": [
+        "Q33369"
+      ],
+      "latitude": 12.245,
+      "longitude": 109.19166666666666,
+      "types": [
+        "Q3249005",
+        "Q1549591"
+      ],
+      "images": [
+        "Nha Trang, Khánh Hòa.png"
+      ],
+      "wikivoyage": "Nha Trang",
+      "source": "https://www.wikidata.org/wiki/Q19491",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:59:37.702Z"
+    },
+    {
+      "requestedId": "Q370746",
+      "resolvedId": "Q370746",
+      "requestedName": "Côn Đảo",
+      "labelVi": "Côn Đảo",
+      "labelEn": "Côn Đảo",
+      "descriptionVi": "đặc khu thuộc Thành phố Hồ Chí Minh",
+      "descriptionEn": "special zone in Ho Chi Minh City, Vietnam.",
+      "countries": [
+        "Q881"
+      ],
+      "administrative": [
+        "Q1854",
+        "Q36874"
+      ],
+      "latitude": 8.683272,
+      "longitude": 106.606264,
+      "types": [
+        "Q1402592",
+        "Q2582669",
+        "Q134999516"
+      ],
+      "images": [
+        "Côn Đảo, Bà Rịa - Vũng Tàu, Vietnam - panoramio (10).jpg"
+      ],
+      "wikivoyage": "Côn Đảo",
+      "source": "https://www.wikidata.org/wiki/Q370746",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:59:37.702Z"
+    },
+    {
+      "requestedId": "Q10810559",
+      "resolvedId": "Q10810559",
+      "requestedName": "Tràng An",
+      "labelVi": "Quần thể Danh thắng Tràng An",
+      "labelEn": "Tràng An Scenic Landscape Complex",
+      "descriptionVi": "Di sản Thế giới Hỗn hợp tại Việt Nam",
+      "descriptionEn": "UNESCO World Heritage Site in Vietnam",
+      "countries": [
+        "Q881"
+      ],
+      "administrative": [
+        "Q36900"
+      ],
+      "latitude": 20.256667,
+      "longitude": 105.896389,
+      "types": [
+        "Q486972",
+        "Q107425",
+        "Q1081138",
+        "Q1497375",
+        "Q10755057",
+        "Q179049"
+      ],
+      "images": [
+        "Trang An Scenic Landscape Complex, northern Vietnam (354) (38540830421).jpg",
+        "Tam Cốc.jpg"
+      ],
+      "wikivoyage": null,
+      "source": "https://www.wikidata.org/wiki/Q10810559",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:59:37.702Z"
+    },
+    {
+      "requestedId": "Q23513",
+      "resolvedId": "Q23513",
+      "requestedName": "Phong Nha – Kẻ Bàng",
+      "labelVi": "Vườn quốc gia Phong Nha – Kẻ Bàng",
+      "labelEn": "Phong Nha–Kẻ Bàng National Park",
+      "descriptionVi": "Di sản Thiên nhiên Thế giới ở Việt Nam",
+      "descriptionEn": "national park in Vietnam",
+      "countries": [
+        "Q881",
+        "Q819"
+      ],
+      "administrative": [
+        "Q36579"
+      ],
+      "latitude": 17.533333333333,
+      "longitude": 106.15,
+      "types": [
+        "Q122395435",
+        "Q46169",
+        "Q158454"
+      ],
+      "images": [
+        "Phongnhakebang6.jpg",
+        "Phongnhatourism.jpg"
+      ],
+      "wikivoyage": "Vườn quốc gia Phong Nha – Kẻ Bàng",
+      "source": "https://www.wikidata.org/wiki/Q23513",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:59:37.702Z"
+    },
+    {
+      "requestedId": "Q983252",
+      "resolvedId": "Q983252",
+      "requestedName": "Thác Bản Giốc",
+      "labelVi": "Thác Bản Giốc",
+      "labelEn": "Ban Gioc–Detian Falls",
+      "descriptionVi": "Địa danh ở Việt Nam",
+      "descriptionEn": "waterfall",
+      "countries": [
+        "Q881",
+        "Q148"
+      ],
+      "administrative": [
+        "Q36865"
+      ],
+      "latitude": 22.856388888889,
+      "longitude": 106.72194444444,
+      "types": [
+        "Q34038",
+        "Q6838244"
+      ],
+      "images": [
+        "Ban Gioc - Detian Falls2.jpg"
+      ],
+      "wikivoyage": "Ban Gioc Waterfall",
+      "source": "https://www.wikidata.org/wiki/Q983252",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:59:37.702Z"
+    },
+    {
+      "requestedId": "Q391406",
+      "resolvedId": "Q391406",
+      "requestedName": "Thánh địa Mỹ Sơn",
+      "labelVi": "Thánh địa Mỹ Sơn",
+      "labelEn": "Mỹ Sơn Sanctuary",
+      "descriptionVi": "Di sản Văn hoá Thế giới ở Việt Nam",
+      "descriptionEn": "Hindu temple complex in Vietnam",
+      "countries": [
+        "Q881"
+      ],
+      "administrative": [
+        "Q25282"
+      ],
+      "latitude": 15.76324,
+      "longitude": 108.124446,
+      "types": [
+        "Q839954",
+        "Q1081138",
+        "Q1497375"
+      ],
+      "images": [
+        "2024 - Mỹ Sơn Sanctuary Temple E7 - img 01.jpg",
+        "Mỹ Sơn Vietnam Temple.jpg"
+      ],
+      "wikivoyage": "Thánh địa Mỹ Sơn",
+      "source": "https://www.wikidata.org/wiki/Q391406",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:59:37.702Z"
+    },
+    {
+      "requestedId": "Q5004763",
+      "resolvedId": "Q5004763",
+      "requestedName": "Bà Nà Hills",
+      "labelVi": "Bà Nà",
+      "labelEn": "Bà Nà Hills",
+      "descriptionVi": "Khu du lịch trên dãy Trường Sơn, Đà Nẵng",
+      "descriptionEn": "resort in the Trường Sơn Mountains, Vietnam",
+      "countries": [
+        "Q881"
+      ],
+      "administrative": [],
+      "latitude": 15.99555556,
+      "longitude": 107.99416667,
+      "types": [
+        "Q2393184",
+        "Q875157"
+      ],
+      "images": [
+        "Panoramic View 2.jpg"
+      ],
+      "wikivoyage": "Bà Nà",
+      "source": "https://www.wikidata.org/wiki/Q5004763",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:59:37.702Z"
+    },
+    {
+      "requestedId": "Q478280",
+      "resolvedId": "Q478280",
+      "requestedName": "Cúc Phương",
+      "labelVi": "Vườn quốc gia Cúc Phương",
+      "labelEn": "Cuc Phuong National Park",
+      "descriptionVi": null,
+      "descriptionEn": "national park in Vietnam",
+      "countries": [
+        "Q881"
+      ],
+      "administrative": [
+        "Q36900"
+      ],
+      "latitude": 20.31666667,
+      "longitude": 105.60833333,
+      "types": [
+        "Q122395435",
+        "Q728904"
+      ],
+      "images": [
+        "Cuc.Phuong.National.Park.jpg"
+      ],
+      "wikivoyage": "Vườn quốc gia Cúc Phương",
+      "source": "https://www.wikidata.org/wiki/Q478280",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:59:37.702Z"
+    },
+    {
+      "requestedId": "Q192721",
+      "resolvedId": "Q192721",
+      "requestedName": "Địa đạo Củ Chi",
+      "labelVi": "Địa đạo Củ Chi",
+      "labelEn": "Củ Chi tunnels",
+      "descriptionVi": "di tích lịch sử ở xã An Nhơn Tây, Thành phố Hồ Chí Minh, Việt Nam",
+      "descriptionEn": "network of underground tunnels used by Viet Cong soldiers during combat",
+      "countries": [
+        "Q881"
+      ],
+      "administrative": [
+        "Q1854"
+      ],
+      "latitude": 11.061,
+      "longitude": 106.526,
+      "types": [
+        "Q28194802"
+      ],
+      "images": [
+        "VietnamCuChiTunnels.jpg"
+      ],
+      "wikivoyage": "Địa đạo Củ Chi",
+      "source": "https://www.wikidata.org/wiki/Q192721",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:59:37.702Z"
+    },
+    {
+      "requestedId": "Q20984274",
+      "resolvedId": "Q20984274",
+      "requestedName": "Gành Đá Đĩa",
+      "labelVi": "Gành Đá Đĩa",
+      "labelEn": "Ganh Da Dia",
+      "descriptionVi": "điểm thu hút khách du lịch ở Đắk Lắk, Việt Nam",
+      "descriptionEn": "reef in Vietnam",
+      "countries": [
+        "Q881"
+      ],
+      "administrative": [
+        "Q10733269"
+      ],
+      "latitude": 13.335,
+      "longitude": 109.298,
+      "types": [
+        "Q473972"
+      ],
+      "images": [
+        "Gành Đá Đĩa - Phú Yên.jpg"
+      ],
+      "wikivoyage": null,
+      "source": "https://www.wikidata.org/wiki/Q20984274",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:59:37.702Z"
+    },
+    {
+      "requestedId": "Q649680",
+      "resolvedId": "Q649680",
+      "requestedName": "Bạch Mã",
+      "labelVi": "Vườn quốc gia Bạch Mã",
+      "labelEn": "Bach Ma National Park",
+      "descriptionVi": null,
+      "descriptionEn": "national park",
+      "countries": [
+        "Q881"
+      ],
+      "administrative": [],
+      "latitude": 16.2,
+      "longitude": 107.86666667,
+      "types": [
+        "Q46169"
+      ],
+      "images": [
+        "Bach Ma NP2.jpg"
+      ],
+      "wikivoyage": "Vườn quốc gia Bạch Mã",
+      "source": "https://www.wikidata.org/wiki/Q649680",
+      "license": "CC0-1.0",
+      "collectedAt": "2026-12-11T12:59:37.702Z"
+    }
+  ],
+  "commonsImages": [
+    {
+      "title": "File:VietnamCuChiTunnels.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/6/68/VietnamCuChiTunnels.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:VietnamCuChiTunnels.jpg",
+      "author": "<a href=\"//commons.wikimedia.org/wiki/User:Kevyn\" title=\"User:Kevyn\">Kevyn Jacobs</a>",
+      "license": "Public domain",
+      "licenseUrl": null,
+      "attribution": null,
+      "metadataRetrievedAt": "2026-12-11T13:00:49.285Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Cat Ba Vietnam-Feb06.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/7/7c/Cat_Ba_Vietnam-Feb06.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:Cat_Ba_Vietnam-Feb06.jpg",
+      "author": "Ian Byrne",
+      "license": "CC BY-SA 2.5",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+      "attribution": null,
+      "metadataRetrievedAt": "2026-12-11T13:00:49.287Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Phongnhakebang6.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/c/c9/Phongnhakebang6.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:Phongnhakebang6.jpg",
+      "author": "<a href=\"//commons.wikimedia.org/w/index.php?title=User:Genghiskhanviet&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Genghiskhanviet (page does not exist)\">Genghiskhanviet</a>",
+      "license": "Public domain",
+      "licenseUrl": null,
+      "attribution": null,
+      "metadataRetrievedAt": "2026-12-11T13:00:49.287Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Phongnhatourism.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/0/08/Phongnhatourism.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:Phongnhatourism.jpg",
+      "author": "<a href=\"//commons.wikimedia.org/w/index.php?title=User:Genghiskhanviet&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Genghiskhanviet (page does not exist)\">Genghiskhanviet</a>",
+      "license": "Public domain",
+      "licenseUrl": null,
+      "attribution": null,
+      "metadataRetrievedAt": "2026-12-11T13:00:49.287Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Dalat market, Vietnam.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/9/90/Dalat_market%2C_Vietnam.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:Dalat_market,_Vietnam.jpg",
+      "author": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.flickr.com/photos/35237091519@N01\">Roy Kim</a>",
+      "license": "CC BY 2.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+      "attribution": null,
+      "metadataRetrievedAt": "2026-12-11T13:00:49.287Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Bach Ma NP2.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/6/67/Bach_Ma_NP2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:Bach_Ma_NP2.jpg",
+      "author": "<a href=\"//commons.wikimedia.org/wiki/User:Sabine%27s_Sunbird\" title=\"User:Sabine's Sunbird\">Duncan Wright</a>",
+      "license": "CC BY-SA 3.0",
+      "licenseUrl": "http://creativecommons.org/licenses/by-sa/3.0/",
+      "attribution": null,
+      "metadataRetrievedAt": "2026-12-11T13:00:49.287Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Cathedral of Da Lat 05.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/6/66/Cathedral_of_Da_Lat_05.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:Cathedral_of_Da_Lat_05.jpg",
+      "author": "<a href=\"//commons.wikimedia.org/w/index.php?title=User:Diane_Selwyn&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Diane Selwyn (page does not exist)\">Diane Selwyn</a> (<a href=\"//commons.wikimedia.org/wiki/User_talk:Diane_Selwyn\" title=\"User talk:Diane Selwyn\"><span class=\"signature-talk\">talk</span></a>)",
+      "license": "Public domain",
+      "licenseUrl": null,
+      "attribution": null,
+      "metadataRetrievedAt": "2026-12-11T13:00:49.287Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Panoramic View 2.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/2/21/Panoramic_View_2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:Panoramic_View_2.jpg",
+      "author": "<a href=\"//commons.wikimedia.org/w/index.php?title=User:Thevu69&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Thevu69 (page does not exist)\">Thevu69</a>",
+      "license": "CC BY-SA 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+      "attribution": null,
+      "metadataRetrievedAt": "2026-12-11T13:00:49.287Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Ban Gioc - Detian Falls2.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/9/9b/Ban_Gioc_-_Detian_Falls2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:Ban_Gioc_-_Detian_Falls2.jpg",
+      "author": "jankgo",
+      "license": "CC BY 2.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+      "attribution": null,
+      "metadataRetrievedAt": "2026-12-11T13:00:49.287Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Cuc.Phuong.National.Park.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/b/ba/Cuc.Phuong.National.Park.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:Cuc.Phuong.National.Park.jpg",
+      "author": "No machine-readable author provided. <a href=\"//commons.wikimedia.org/wiki/User:Ravikiran_r\" title=\"User:Ravikiran r\">Ravikiran r</a> assumed (based on copyright claims).",
+      "license": "Public domain",
+      "licenseUrl": null,
+      "attribution": null,
+      "metadataRetrievedAt": "2026-12-11T13:00:49.288Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Tam Cốc.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/f/fe/Tam_C%E1%BB%91c.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:Tam_C%E1%BB%91c.jpg",
+      "author": "<a href=\"https://en.wikipedia.org/wiki/ru:%D0%A3%D1%87%D0%B0%D1%81%D1%82%D0%BD%D0%B8%D0%BA:Shansov.net\" class=\"extiw\" title=\"w:ru:Участник:Shansov.net\">[Tycho]</a>, <a rel=\"nofollow\" class=\"external free\" href=\"http://shansov.net\">http://shansov.net</a>",
+      "license": "CC BY-SA 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+      "attribution": null,
+      "metadataRetrievedAt": "2026-12-11T13:00:49.288Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Đỉnh sapa tại tháp viba sương mù - panoramio.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/d/d4/%C4%90%E1%BB%89nh_sapa_t%E1%BA%A1i_th%C3%A1p_viba_s%C6%B0%C6%A1ng_m%C3%B9_-_panoramio.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:%C4%90%E1%BB%89nh_sapa_t%E1%BA%A1i_th%C3%A1p_viba_s%C6%B0%C6%A1ng_m%C3%B9_-_panoramio.jpg",
+      "author": "<a rel=\"nofollow\" class=\"external text\" href=\"https://web.archive.org/web/20161021142435/http://www.panoramio.com/user/4118232?with_photo_id=59661273\">ChieuTimViet</a>",
+      "license": "CC BY 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+      "attribution": "ChieuTimViet",
+      "metadataRetrievedAt": "2026-12-11T13:00:49.288Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Côn Đảo, Bà Rịa - Vũng Tàu, Vietnam - panoramio (10).jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/9/91/C%C3%B4n_%C4%90%E1%BA%A3o%2C_B%C3%A0_R%E1%BB%8Ba_-_V%C5%A9ng_T%C3%A0u%2C_Vietnam_-_panoramio_%2810%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:C%C3%B4n_%C4%90%E1%BA%A3o,_B%C3%A0_R%E1%BB%8Ba_-_V%C5%A9ng_T%C3%A0u,_Vietnam_-_panoramio_(10).jpg",
+      "author": "<a rel=\"nofollow\" class=\"external text\" href=\"https://web.archive.org/web/20161031124734/http://www.panoramio.com/user/6647071?with_photo_id=111416213\">Lam Tr Th</a>",
+      "license": "CC BY-SA 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+      "attribution": "Lam Tr Th",
+      "metadataRetrievedAt": "2026-12-11T13:00:49.288Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Trang An Scenic Landscape Complex, northern Vietnam (354) (38540830421).jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Trang_An_Scenic_Landscape_Complex%2C_northern_Vietnam_%28354%29_%2838540830421%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:Trang_An_Scenic_Landscape_Complex,_northern_Vietnam_(354)_(38540830421).jpg",
+      "author": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.flickr.com/people/43714545@N06\">Richard Mortel</a> from Riyadh, Saudi Arabia",
+      "license": "CC BY 2.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+      "attribution": null,
+      "metadataRetrievedAt": "2026-12-11T13:00:49.288Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Nha Trang, Khánh Hòa.png",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/5/5c/Nha_Trang%2C_Kh%C3%A1nh_H%C3%B2a.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:Nha_Trang,_Kh%C3%A1nh_H%C3%B2a.png",
+      "author": "Chris Lewis",
+      "license": "CC BY 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+      "attribution": "Chris Lewis",
+      "metadataRetrievedAt": "2026-12-11T13:00:49.288Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Bai-sao-phu-quoc-tuonglamphotos.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/6/6e/Bai-sao-phu-quoc-tuonglamphotos.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:Bai-sao-phu-quoc-tuonglamphotos.jpg",
+      "author": "<a href=\"//commons.wikimedia.org/w/index.php?title=User:Trantuonglam&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Trantuonglam (page does not exist)\"><span class=\"plainlinks\">[//commons.wikimedia.org/wiki/User:Trantuonglam Trantuonglam]</span></a>",
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+      "attribution": null,
+      "metadataRetrievedAt": "2026-12-11T13:00:49.288Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Gành Đá Đĩa - Phú Yên.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/0/00/G%C3%A0nh_%C4%90%C3%A1_%C4%90%C4%A9a_-_Ph%C3%BA_Y%C3%AAn.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:G%C3%A0nh_%C4%90%C3%A1_%C4%90%C4%A9a_-_Ph%C3%BA_Y%C3%AAn.jpg",
+      "author": "Đông Hồ",
+      "license": "CC BY-SA 2.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+      "attribution": null,
+      "metadataRetrievedAt": "2026-12-11T13:00:49.288Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:2024 - Mỹ Sơn Sanctuary Temple E7 - img 01.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/f/f3/2024_-_M%E1%BB%B9_S%C6%A1n_Sanctuary_Temple_E7_-_img_01.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:2024_-_M%E1%BB%B9_S%C6%A1n_Sanctuary_Temple_E7_-_img_01.jpg",
+      "author": "<a href=\"//commons.wikimedia.org/wiki/User:Chainwit.\" title=\"User:Chainwit.\">Chainwit.</a>",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+      "attribution": null,
+      "metadataRetrievedAt": "2026-12-11T13:00:49.288Z",
+      "status": "REVIEW_REQUIRED"
+    },
+    {
+      "title": "File:Mỹ Sơn Vietnam Temple.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/b/b5/M%E1%BB%B9_S%C6%A1n_Vietnam_Temple.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionUrl": "https://commons.wikimedia.org/wiki/File:M%E1%BB%B9_S%C6%A1n_Vietnam_Temple.jpg",
+      "author": "<a href=\"//commons.wikimedia.org/w/index.php?title=User:Andre_Hospers&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Andre Hospers (page does not exist)\">Andre Hospers</a>",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+      "attribution": null,
+      "metadataRetrievedAt": "2026-12-11T13:00:49.288Z",
+      "status": "REVIEW_REQUIRED"
+    }
+  ]
+}

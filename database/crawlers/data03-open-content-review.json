@@ -1,0 +1,60 @@
+{
+  "status": "REFERENCE_ONLY_NOT_RELEASE_READY",
+  "reviewedAt": "2026-12-11",
+  "destinations": [
+    {
+      "qid": "Q993402",
+      "name": "Cát Bà",
+      "reference": {
+        "summaryVi": "Cát Bà là một đảo thuộc quần đảo Cát Bà. Vườn quốc gia trên đảo là nơi sinh sống của voọc Cát Bà; du khách có thể tìm hiểu thiên nhiên và tham gia đi bộ tại khu vực được phép.",
+        "attractions": ["Vườn quốc gia Cát Bà"],
+        "activities": ["Đi bộ khám phá thiên nhiên"],
+        "source": "https://en.wikivoyage.org/wiki/Cat_Ba",
+        "authors": "Các tác giả Wikivoyage; xem lịch sử trang nguồn",
+        "history": "https://en.wikivoyage.org/w/index.php?title=Cat_Ba&action=history",
+        "license": "CC BY-SA 4.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "changes": "Tóm tắt và chuyển ngữ sang tiếng Việt"
+      },
+      "image": null
+    },
+    {
+      "qid": "Q19491",
+      "name": "Nha Trang",
+      "reference": {
+        "summaryVi": "Tại Nha Trang, du khách có thể tìm hiểu di sản Chăm ở Tháp Bà Po Nagar và tham quan chùa Long Sơn. Thông tin tham quan nên được xác nhận lại trước chuyến đi.",
+        "attractions": ["Tháp Bà Po Nagar", "Chùa Long Sơn"],
+        "activities": ["Tham quan di sản văn hóa"],
+        "source": "https://en.wikivoyage.org/wiki/Nha_Trang",
+        "authors": "Các tác giả Wikivoyage; xem lịch sử trang nguồn",
+        "history": "https://en.wikivoyage.org/w/index.php?title=Nha_Trang&action=history",
+        "license": "CC BY-SA 4.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "changes": "Tóm tắt và chuyển ngữ sang tiếng Việt"
+      },
+      "image": {
+        "title": "Nha Trang, Khánh Hòa.png",
+        "author": "Chris Lewis",
+        "source": "https://commons.wikimedia.org/wiki/File:Nha_Trang,_Kh%C3%A1nh_H%C3%B2a.png",
+        "license": "CC BY 3.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+        "changes": "Không chỉnh sửa ảnh",
+        "status": "METADATA_VERIFIED_NOT_DISPLAYED"
+      }
+    },
+    {
+      "qid": "Q370746",
+      "name": "Côn Đảo",
+      "reference": null,
+      "image": {
+        "title": "Côn Đảo, Bà Rịa - Vũng Tàu, Vietnam - panoramio (10).jpg",
+        "author": "Lam Tr Th",
+        "source": "https://commons.wikimedia.org/wiki/File:C%C3%B4n_%C4%90%E1%BA%A3o,_B%C3%A0_R%E1%BB%8Ba_-_V%C5%A9ng_T%C3%A0u,_Vietnam_-_panoramio_(10).jpg",
+        "license": "CC BY-SA 3.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "changes": "Không chỉnh sửa ảnh",
+        "status": "METADATA_VERIFIED_NOT_DISPLAYED"
+      }
+    }
+  ]
+}
