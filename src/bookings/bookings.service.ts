@@ -186,6 +186,16 @@ export class BookingsService {
         },
       );
 
+    try {
+      await this.databaseService.query(
+        `INSERT INTO public.behavior_logs(user_id,tour_id,action_type)
+         SELECT $1,tour_id,'BOOKING' FROM public.tour_departures WHERE id=$2`,
+        [userId, result.booking.tourDepartureId],
+      );
+    } catch {
+      // Analytics must not prevent a committed booking from succeeding.
+    }
+
     this.realtimeService.emitToUser(
       userId,
       'booking.created',

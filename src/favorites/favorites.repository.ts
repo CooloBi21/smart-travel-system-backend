@@ -35,10 +35,23 @@ export class FavoritesRepository {
       SELECT $1,t.id FROM public.tours t JOIN public.companies c ON c.id=t.company_id
       WHERE t.id=$2 AND t.status='PUBLISHED' AND c.status='ACTIVE'
       ON CONFLICT (user_id,tour_id) DO NOTHING RETURNING id`, [userId, tourId]);
+    if (result.rowCount === 1) await this.logBehavior(userId, tourId, 'FAVORITE');
     return result.rowCount === 1 || await this.status(userId, tourId);
   }
 
   async remove(userId: number, tourId: number) {
-    await this.db.query('DELETE FROM public.favorites WHERE user_id=$1 AND tour_id=$2', [userId, tourId]);
+    const result = await this.db.query('DELETE FROM public.favorites WHERE user_id=$1 AND tour_id=$2 RETURNING id', [userId, tourId]);
+    if (result.rowCount === 1) await this.logBehavior(userId, tourId, 'UNFAVORITE');
+  }
+
+  async logBehavior(userId: number, tourId: number | null, action: 'VIEW' | 'SEARCH' | 'FAVORITE' | 'UNFAVORITE') {
+    try {
+      await this.db.query(`INSERT INTO public.behavior_logs(user_id,tour_id,action_type)
+        SELECT $1,$2,$3 WHERE $2::integer IS NULL OR EXISTS (
+          SELECT 1 FROM public.tours t JOIN public.companies c ON c.id=t.company_id
+          WHERE t.id=$2 AND t.status='PUBLISHED' AND c.status='ACTIVE')`, [userId, tourId, action]);
+    } catch {
+      // Analytics must not prevent the customer action.
+    }
   }
 }
