@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { AnalyticsRepository } from './repositories/analytics.repository';
+import { buildDemandForecast } from './demand-forecast';
 
 @Injectable()
 export class AnalyticsService {
@@ -160,5 +161,32 @@ export class AnalyticsService {
         revenue: Number(item.revenue ?? 0),
       })),
     };
+  }
+
+  getPlatformForecast() {
+    return this.getSyntheticForecast(null);
+  }
+
+  getCompanyForecast(companyId: number) {
+    if (!Number.isSafeInteger(companyId) || companyId <= 0) {
+      throw new BadRequestException('Authenticated company is invalid.');
+    }
+    return this.getSyntheticForecast(companyId);
+  }
+
+  private async getSyntheticForecast(companyId: number | null) {
+    // Explicitly opt in on LOCAL TEST only. No live or external data.
+    if (process.env.NODE_ENV !== 'test' || process.env.STS_FORECAST_ENABLED !== 'true') {
+      return { status: 'DISABLED', reason: 'LOCAL_TEST_ONLY', forecast: null };
+    }
+    const rows = await this.analyticsRepository.getSyntheticDailyDemand(companyId);
+    if (!rows.length || rows.some(row => row.allowed !== true)) {
+      return { status: 'UNAVAILABLE', reason: 'UNSAFE_TEST_DATABASE', forecast: null };
+    }
+    try {
+      return buildDemandForecast(rows, companyId);
+    } catch {
+      return { status: 'UNAVAILABLE', reason: 'INVALID_SYNTHETIC_COVERAGE', forecast: null };
+    }
   }
 }

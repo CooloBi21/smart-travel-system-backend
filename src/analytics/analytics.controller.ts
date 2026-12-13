@@ -37,4 +37,17 @@ export class AnalyticsController {
       company.id,
     );
   }
+
+  @Get('platform/forecast')
+  @Roles('PLATFORM_ADMIN')
+  getPlatformForecast() {
+    return this.analyticsService.getPlatformForecast();
+  }
+
+  @Get('company/forecast')
+  @UseGuards(ActiveCompanyGuard)
+  @Roles('COMPANY_ADMIN')
+  getCompanyForecast(@CurrentCompany() company: { id: number }) {
+    return this.analyticsService.getCompanyForecast(company.id);
+  }
 }

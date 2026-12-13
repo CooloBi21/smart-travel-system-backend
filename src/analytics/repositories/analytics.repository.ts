@@ -435,4 +435,38 @@ export class AnalyticsRepository {
 
     return result.rows;
   }
+
+  async getSyntheticDailyDemand(companyId: number | null) {
+    // Guard and data read use the same SQL statement / connection.
+    const result = await this.databaseService.query<{
+      allowed: boolean;
+      day: string | null;
+      n: number | null;
+    }>(
+      `WITH identity AS MATERIALIZED (
+         SELECT current_database() = 'smart_travel_system_v2_data03_test'
+           AND COALESCE(host(inet_server_addr()) IN ('127.0.0.1', '::1'), false)
+           AND COALESCE(host(inet_client_addr()) IN ('127.0.0.1', '::1'), false)
+           AS allowed
+       )
+       SELECT i.allowed, demand.day, demand.n
+       FROM identity i
+       LEFT JOIN LATERAL (
+         SELECT to_char((b.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day,
+                COUNT(*)::int AS n
+         FROM public.bookings b
+         JOIN public.users u ON u.id = b.user_id
+         JOIN public.tour_departures td ON td.id = b.tour_departure_id
+         JOIN public.tours t ON t.id = td.tour_id
+         WHERE i.allowed
+           AND b.special_request = 'sts-data04-synthetic'
+           AND u.email LIKE 'sts-data04-synthetic-%@example.invalid'
+           AND ($1::bigint IS NULL OR t.company_id = $1::bigint)
+         GROUP BY 1
+       ) demand ON i.allowed
+       ORDER BY demand.day`,
+      [companyId],
+    );
+    return result.rows;
+  }
 }
