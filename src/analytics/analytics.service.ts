@@ -13,10 +13,12 @@ export class AnalyticsService {
       overview,
       bookingStatuses,
       monthlyBookings,
+      insights,
     ] = await Promise.all([
       this.analyticsRepository.getPlatformOverview(),
       this.analyticsRepository.getBookingStatusStatistics(),
       this.analyticsRepository.getMonthlyBookings(),
+      this.getDashboardInsights(null),
     ]);
 
     return {
@@ -104,6 +106,7 @@ export class AnalyticsService {
           ),
         }),
       ),
+      insights,
     };
   }
 
@@ -118,12 +121,14 @@ export class AnalyticsService {
       overview,
       bookingStatuses,
       monthlyBookings,
+      insights,
     ] = await Promise.all([
       this.analyticsRepository.getCompanyOverview(companyId),
       this.analyticsRepository.getCompanyBookingStatusStatistics(
         companyId,
       ),
       this.analyticsRepository.getCompanyMonthlyBookings(companyId),
+      this.getDashboardInsights(companyId),
     ]);
 
     return {
@@ -160,6 +165,58 @@ export class AnalyticsService {
         bookingCount: Number(item.booking_count),
         revenue: Number(item.revenue ?? 0),
       })),
+      insights,
+    };
+  }
+
+  private async getDashboardInsights(companyId: number | null) {
+    const [bookingTrend, topTours, topDestinations, sentimentRows, behaviorRows] = await Promise.all([
+      this.analyticsRepository.getBookingTrend(companyId),
+      this.analyticsRepository.getTopTours(companyId),
+      this.analyticsRepository.getTopDestinations(companyId),
+      this.analyticsRepository.getSentimentDistribution(companyId),
+      this.analyticsRepository.getBehaviorSummary(companyId),
+    ]);
+    const labels = ['POSITIVE', 'NEUTRAL', 'NEGATIVE', 'UNANALYZED'] as const;
+    const sentimentCount = Object.fromEntries(
+      labels.map((label) => [label, Number(sentimentRows.find((row) => row.label === label)?.review_count ?? 0)]),
+    );
+    const totalReviews = labels.reduce((total, label) => total + sentimentCount[label], 0);
+    const analyzedReviews = totalReviews - sentimentCount.UNANALYZED;
+    const behaviorCount = Object.fromEntries(
+      ['VIEW', 'FAVORITE', 'UNFAVORITE', 'BOOKING'].map((action) => [
+        action, Number(behaviorRows.find((row) => row.action_type === action)?.event_count ?? 0),
+      ]),
+    );
+
+    return {
+      bookingTrend: bookingTrend.map((row) => ({
+        month: row.month, bookingCount: Number(row.booking_count),
+      })).reverse(),
+      topTours: topTours.map((row) => ({
+        tourId: Number(row.tour_id), title: row.title, destinationName: row.destination_name,
+        bookingCount: Number(row.booking_count), viewCount: Number(row.view_count),
+        favoriteCount: Number(row.favorite_count),
+      })),
+      topDestinations: topDestinations.map((row) => ({
+        destinationId: Number(row.destination_id), name: row.name,
+        bookingCount: Number(row.booking_count),
+      })),
+      sentiment: {
+        totalReviews, analyzedReviews, unanalyzedReviews: sentimentCount.UNANALYZED,
+        distribution: labels.map((label) => ({
+          label, count: sentimentCount[label],
+          percentage: totalReviews > 0 ? Number((sentimentCount[label] * 100 / totalReviews).toFixed(1)) : null,
+        })),
+        percentageBase: 'TOTAL_REVIEWS',
+      },
+      behavior: {
+        scope: 'TOUR_LINKED_EVENTS',
+        viewEvents: behaviorCount.VIEW,
+        favoriteEvents: behaviorCount.FAVORITE,
+        unfavoriteEvents: behaviorCount.UNFAVORITE,
+        bookingEvents: behaviorCount.BOOKING,
+      },
     };
   }
 

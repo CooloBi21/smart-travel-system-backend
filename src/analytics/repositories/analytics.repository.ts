@@ -469,4 +469,106 @@ export class AnalyticsRepository {
     );
     return result.rows;
   }
+
+  async getTopTours(companyId: number | null) {
+    const result = await this.databaseService.query<{
+      tour_id: number; title: string; destination_name: string;
+      booking_count: string; view_count: string; favorite_count: string;
+    }>(`
+      WITH booked AS (
+        SELECT td.tour_id, COUNT(*) AS booking_count
+        FROM public.bookings b
+        JOIN public.tour_departures td ON td.id = b.tour_departure_id
+        GROUP BY td.tour_id
+      ), viewed AS (
+        SELECT tour_id, COUNT(*) AS view_count
+        FROM public.behavior_logs
+        WHERE action_type = 'VIEW' AND tour_id IS NOT NULL
+        GROUP BY tour_id
+      ), favored AS (
+        SELECT tour_id, COUNT(*) AS favorite_count
+        FROM public.favorites
+        GROUP BY tour_id
+      )
+      SELECT t.id AS tour_id, t.title, d.name AS destination_name,
+        COALESCE(b.booking_count, 0) AS booking_count,
+        COALESCE(v.view_count, 0) AS view_count,
+        COALESCE(f.favorite_count, 0) AS favorite_count
+      FROM public.tours t
+      JOIN public.destinations d ON d.id = t.destination_id
+      LEFT JOIN booked b ON b.tour_id = t.id
+      LEFT JOIN viewed v ON v.tour_id = t.id
+      LEFT JOIN favored f ON f.tour_id = t.id
+      WHERE ($1::integer IS NULL OR t.company_id = $1)
+        AND (COALESCE(b.booking_count, 0) > 0 OR COALESCE(v.view_count, 0) > 0
+          OR COALESCE(f.favorite_count, 0) > 0)
+      ORDER BY booking_count DESC, view_count DESC, favorite_count DESC, t.id
+      LIMIT 5
+    `, [companyId]);
+    return result.rows;
+  }
+
+  async getBookingTrend(companyId: number | null) {
+    const result = await this.databaseService.query<{
+      month: string; booking_count: string;
+    }>(`
+      SELECT TO_CHAR(DATE_TRUNC('month', b.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh'),
+        'YYYY-MM') AS month, COUNT(*) AS booking_count
+      FROM public.bookings b
+      JOIN public.tour_departures td ON td.id = b.tour_departure_id
+      JOIN public.tours t ON t.id = td.tour_id
+      WHERE ($1::integer IS NULL OR t.company_id = $1)
+      GROUP BY DATE_TRUNC('month', b.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')
+      ORDER BY month DESC
+      LIMIT 6
+    `, [companyId]);
+    return result.rows;
+  }
+
+  async getTopDestinations(companyId: number | null) {
+    const result = await this.databaseService.query<{
+      destination_id: number; name: string; booking_count: string;
+    }>(`
+      SELECT d.id AS destination_id, d.name, COUNT(*) AS booking_count
+      FROM public.bookings b
+      JOIN public.tour_departures td ON td.id = b.tour_departure_id
+      JOIN public.tours t ON t.id = td.tour_id
+      JOIN public.destinations d ON d.id = t.destination_id
+      WHERE ($1::integer IS NULL OR t.company_id = $1)
+      GROUP BY d.id, d.name
+      ORDER BY booking_count DESC, d.id
+      LIMIT 5
+    `, [companyId]);
+    return result.rows;
+  }
+
+  async getSentimentDistribution(companyId: number | null) {
+    const result = await this.databaseService.query<{
+      label: string; review_count: string;
+    }>(`
+      SELECT COALESCE(r.sentiment_label, 'UNANALYZED') AS label,
+        COUNT(*) AS review_count
+      FROM public.reviews r
+      JOIN public.bookings b ON b.id = r.booking_id
+      JOIN public.tour_departures td ON td.id = b.tour_departure_id
+      JOIN public.tours t ON t.id = td.tour_id
+      WHERE ($1::integer IS NULL OR t.company_id = $1)
+      GROUP BY COALESCE(r.sentiment_label, 'UNANALYZED')
+    `, [companyId]);
+    return result.rows;
+  }
+
+  async getBehaviorSummary(companyId: number | null) {
+    const result = await this.databaseService.query<{
+      action_type: string; event_count: string;
+    }>(`
+      SELECT l.action_type, COUNT(*) AS event_count
+      FROM public.behavior_logs l
+      JOIN public.tours t ON t.id = l.tour_id
+      WHERE ($1::integer IS NULL OR t.company_id = $1)
+        AND l.action_type IN ('VIEW', 'FAVORITE', 'UNFAVORITE', 'BOOKING')
+      GROUP BY l.action_type
+    `, [companyId]);
+    return result.rows;
+  }
 }
