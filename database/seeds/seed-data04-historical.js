@@ -12,6 +12,7 @@
 require('dotenv').config({ quiet: true });
 const { Client } = require('pg');
 const { reviewFor } = require('./data04-reviews');
+const { convert } = require('../../test/data04-positive-id-rollback.cjs');
 
 const DATABASE = 'smart_travel_system_v2_data03_test';
 const FRESH_TEST = process.argv.slice(2).includes('--verify-insert-rollback');
@@ -42,6 +43,24 @@ async function existingDigests(client) {
   return result;
 }
 async function classify(client) {
+  const syntheticUsers = (await client.query('SELECT count(*)::int n FROM users WHERE email LIKE $1 AND id>0', [`${PREFIX}-%@example.invalid`])).rows[0].n;
+  if (syntheticUsers) {
+    const result = (await client.query(`WITH fixture_users AS (SELECT id FROM users WHERE id>0 AND email LIKE $1),
+      fixture_bookings AS (SELECT b.id,b.tour_departure_id FROM bookings b JOIN fixture_users u ON u.id=b.user_id WHERE b.special_request=$2 AND b.id>0)
+      SELECT (SELECT count(*)::int FROM fixture_users) users,
+      (SELECT count(*)::int FROM user_preferences p JOIN fixture_users u ON u.id=p.user_id WHERE p.id>0) user_preferences,
+      (SELECT count(*)::int FROM favorites f JOIN fixture_users u ON u.id=f.user_id WHERE f.id>0) favorites,
+      (SELECT count(DISTINCT d.id)::int FROM tour_departures d JOIN fixture_bookings b ON b.tour_departure_id=d.id WHERE d.id>0) tour_departures,
+      (SELECT count(*)::int FROM fixture_bookings) bookings,
+      (SELECT count(*)::int FROM payments p JOIN fixture_bookings b ON b.id=p.booking_id WHERE p.id>0) payments,
+      (SELECT count(*)::int FROM reviews r JOIN fixture_bookings b ON b.id=r.booking_id WHERE r.id>0) reviews,
+      (SELECT count(*)::int FROM behavior_logs l JOIN fixture_users u ON u.id=l.user_id WHERE l.id>0 AND l.metadata->>'dataset'=$2) behavior_logs`,
+    [`${PREFIX}-%@example.invalid`, PREFIX])).rows[0];
+    if (Object.keys(expected).some(key => result[key] !== expected[key])) throw new Error('CONFLICT: incomplete positive-ID synthetic dataset');
+    const legacy = await counts(client);
+    if (Object.values(legacy).some(n => n !== 0)) throw new Error('CONFLICT: legacy and positive fixtures coexist');
+    return 'SKIP_POSITIVE';
+  }
   const current=await counts(client);
   if (Object.values(current).every(n=>n===0)) return 'INSERT';
   if (JSON.stringify(current)!==JSON.stringify(expected)) throw new Error('CONFLICT: dataset ID range is partially occupied');
@@ -63,7 +82,14 @@ async function main() {
     await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
     try {
       const initial = await counts(client);
-      if (await classify(client) === 'SKIP') {
+      const currentState = await classify(client);
+      if (currentState === 'SKIP_POSITIVE') {
+        if (repair || refreshReviews || alignBehavior || FRESH_TEST) throw new Error('Legacy fixture maintenance is not supported for positive IDs');
+        console.log(JSON.stringify({ mode: apply ? 'APPLY_TEST' : 'DRY_RUN', action: 'SKIP', counts: expected }));
+        await client.query('ROLLBACK');
+        return;
+      }
+      if (currentState === 'SKIP') {
         if (FRESH_TEST) throw new Error('CONFLICT: fresh test namespace is occupied');
         if (alignBehavior) {
           const oldData=await existingDigests(client);
@@ -193,9 +219,12 @@ async function main() {
       if (Object.values(invalid).some(n => Number(n))) throw new Error('Dataset consistency validation failed');
       if (JSON.stringify(oldData)!==JSON.stringify(await existingDigests(client))) throw new Error('Existing data changed');
       const history = (await client.query('SELECT min(created_at)::date AS first, max(created_at)::date AS last, count(DISTINCT created_at::date)::int AS days FROM bookings WHERE id BETWEEN $1 AND $2', [BASE-2000,BASE-1])).rows[0];
+      await convert(client, BASE, PREFIX);
+      if (await classify(client) !== 'SKIP_POSITIVE') throw new Error('Positive-ID rerun validation failed');
       await client.query(apply ? 'COMMIT' : 'ROLLBACK');
       console.log(JSON.stringify({ mode:apply?'APPLY_TEST':'DRY_RUN',action:'INSERT',rerun,counts:after,history,invalid,synthetic:true },null,2));
     } catch (e) { await client.query('ROLLBACK'); throw e; }
   } finally { await client.end(); }
 }
-main().catch(e => { console.error(`DATA-04 stopped: ${e.message}`); process.exitCode=1; });
+if (require.main === module) main().catch(e => { console.error(`DATA-04 stopped: ${e.message}`); process.exitCode=1; });
+module.exports = { classify };

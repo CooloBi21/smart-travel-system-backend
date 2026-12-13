@@ -35,6 +35,27 @@ async function main(){
         WHERE t.company_id=$1 AND p.status='SUCCESS' AND p.payment_method='SIMULATED'`,[company.company_id])).rows[0];
       assert.equal(data.overview.totalRevenue,null);assert.equal(data.overview.verifiedRealRevenue,null);
       assert.equal(data.overview.simulatedPaymentCount,expected.n);assert.equal(data.overview.simulatedPaymentValue,Number(expected.amount));
+      const fixture=(await c.query(`SELECT b.id booking_id,b.user_id,r.id review_id,p.id payment_id FROM bookings b
+        JOIN tour_departures d ON d.id=b.tour_departure_id JOIN tours t ON t.id=d.tour_id
+        JOIN reviews r ON r.booking_id=b.id JOIN payments p ON p.booking_id=b.id WHERE b.special_request='sts-data04-synthetic' AND b.status='COMPLETED' AND t.company_id=$1 ORDER BY b.id LIMIT 1`,[company.company_id])).rows[0];
+      assert.ok(fixture && fixture.booking_id>0 && fixture.user_id>0 && fixture.review_id>0 && fixture.payment_id>0);
+      const other=(await c.query("SELECT id FROM users WHERE email LIKE 'sts-data04-synthetic-%@example.invalid' AND id<>$1 AND is_active LIMIT 1",[fixture.user_id])).rows[0];
+      assert.ok(other);
+      assert.equal((await get(`/bookings/company/${fixture.booking_id}`,company.id)).status,200);
+      assert.equal((await get(`/bookings/${fixture.booking_id}`,fixture.user_id)).status,200);
+      assert.ok([403,404].includes((await get(`/bookings/${fixture.booking_id}`,other.id)).status));
+      assert.equal((await get(`/bookings/company/${fixture.booking_id}`,fixture.user_id)).status,403);
+      assert.equal((await get(`/reviews/mine/${fixture.review_id}`,fixture.user_id)).status,200);
+      assert.equal((await get('/recommendations',fixture.user_id)).status,200);
+      const paymentBase=process.env.STS_DATA05_PAYMENT_TEST_API;
+      if(paymentBase) {
+        assert.match(paymentBase,/^http:\/\/127\.0\.0\.1:\d+\/api$/);
+        const h=await (await fetch(`${paymentBase}/health`)).json();assert.equal(h.database?.name,identity.db);
+        const post=id=>fetch(`${paymentBase}/payments/${fixture.payment_id}/simulate`,{method:'POST',headers:{Authorization:`Bearer ${token(id)}`,'Content-Type':'application/json'},body:JSON.stringify({result:'FAILED'}),signal:AbortSignal.timeout(10000)});
+        const own=await post(fixture.user_id);assert.equal(own.status,400);const body=await own.json();assert.match(body.message,/current status is "COMPLETED"/);
+        assert.equal((await post(other.id)).status,404);
+      }
+      console.log(JSON.stringify({bookingDetail:'PASS',reviewDetail:'PASS',ownership:'PASS',recommendation:'PASS',paymentOwnership:paymentBase?'PASS':'NOT_RUN',bookingId:fixture.booking_id}));
     }
     console.log(JSON.stringify({status:'PASS',platformAndCustomerRbac:'401/403/200',platformSimulatedCount:120,platformSimulatedAmount:555000000,verifiedRealRevenue:null,companyHttp:company?'PASS':'NOT_RUN_NO_ACTIVE_COMPANY_ADMIN'}));
     await c.query('ROLLBACK');

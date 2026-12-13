@@ -11,12 +11,12 @@ async function main(){
     const result=(await c.query(`WITH days AS (SELECT d::date AS booking_day FROM generate_series('2026-07-01'::date,'2026-12-06'::date,interval '1 day') d),
       demand AS (SELECT (b.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS booking_day,count(*) n,count(*) FILTER(WHERE status='COMPLETED') completed,
         count(*) FILTER(WHERE status='CANCELLED') cancelled,count(*) FILTER(WHERE status='PENDING') pending
-        FROM bookings b JOIN users u ON u.id=b.user_id WHERE b.id BETWEEN -4042000 AND -4040001
+        FROM bookings b JOIN users u ON u.id=b.user_id WHERE true
         AND b.special_request='sts-data04-synthetic' AND u.email LIKE 'sts-data04-synthetic-%@example.invalid' GROUP BY (b.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date),
       daily AS (SELECT days.booking_day,coalesce(demand.n,0) n,coalesce(demand.completed,0) completed,coalesce(demand.cancelled,0) cancelled,coalesce(demand.pending,0) pending FROM days LEFT JOIN demand USING(booking_day))
       SELECT count(*)::int days,count(*) FILTER(WHERE n=0)::int zero_days,sum(n)::int bookings,sum(completed)::int completed,sum(cancelled)::int cancelled,sum(pending)::int pending FROM daily`)).rows[0];
-    const source=(await c.query("SELECT count(*)::int n FROM bookings b JOIN users u ON u.id=b.user_id WHERE b.id BETWEEN -4042000 AND -4040001 AND b.special_request='sts-data04-synthetic' AND u.email LIKE 'sts-data04-synthetic-%@example.invalid'")).rows[0];
-    const reviews=(await c.query("SELECT count(*)::int n,count(DISTINCT comment)::int distinct_comments,count(*) FILTER(WHERE rating>=4)::int positive,count(*) FILTER(WHERE rating=3)::int neutral,count(*) FILTER(WHERE rating<=2)::int negative FROM reviews WHERE id BETWEEN -4040110 AND -4040001 AND comment LIKE '[Mô phỏng DATA-04]%' ")).rows[0];
+    const source=(await c.query("SELECT count(*)::int n FROM bookings b JOIN users u ON u.id=b.user_id WHERE b.special_request='sts-data04-synthetic' AND u.email LIKE 'sts-data04-synthetic-%@example.invalid'")).rows[0];
+    const reviews=(await c.query("SELECT count(*)::int n,count(DISTINCT r.comment)::int distinct_comments,count(*) FILTER(WHERE r.rating>=4)::int positive,count(*) FILTER(WHERE r.rating=3)::int neutral,count(*) FILTER(WHERE r.rating<=2)::int negative FROM reviews r JOIN bookings b ON b.id=r.booking_id JOIN users u ON u.id=b.user_id WHERE b.special_request='sts-data04-synthetic' AND u.email LIKE 'sts-data04-synthetic-%@example.invalid'")).rows[0];
     assert.equal(result.days,159);assert.equal(result.bookings,source.n);assert.equal(source.n,150);
     assert.deepEqual(reviews,{n:110,distinct_comments:110,positive:66,neutral:22,negative:22});
     console.log(JSON.stringify({status:'PASS',simulatedCoverage:'2026-07-01 through 2026-12-06',demandDefinition:'booking creation date; includes all statuses',daily:result,reviews},null,2));
