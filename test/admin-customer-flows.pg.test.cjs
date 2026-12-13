@@ -549,7 +549,8 @@ test('FLOW-07 analytics match PostgreSQL booking value and successful payments w
   assert.equal(api.data.overview.totalBookingValue, Number(expected.rows[0].booking_value));
   assert.equal(api.data.overview.successfulPaymentCount, expected.rows[0].success_count);
   assert.equal(api.data.overview.totalSuccessfulPaymentValue, Number(expected.rows[0].success_value));
-  assert.equal(Number(api.data.overview.totalRevenue), Number(expected.rows[0].success_value));
+  assert.equal(api.data.overview.totalRevenue, null);
+  assert.equal(api.data.overview.verifiedRealRevenue, null);
   assert.equal(expected.rows[0].duplicate_success, 0);
   assert.ok(Number(expected.rows[0].booking_value) >= Number(expected.rows[0].success_value));
   const methods = await db.query(`SELECT payment_method, count(*)::int AS count, COALESCE(sum(amount),0)::numeric AS amount

@@ -1039,7 +1039,7 @@ test('platform analytics maps successful payment totals and method breakdown', a
       completed_bookings: '0',
       cancelled_bookings: '0',
       total_booking_value: '77400000',
-      total_revenue: '69900000',
+      successful_payment_value: '69900000',
       successful_payment_count: '12',
       simulated_success_count: '10',
       simulated_success_amount: '60930000',
@@ -1064,7 +1064,9 @@ test('platform analytics maps successful payment totals and method breakdown', a
     SIMULATED: { count: 10, amount: 60930000 },
     VNPAY: { count: 2, amount: 8970000 },
   });
-  assert.equal(result.overview.totalRevenue, 69900000);
+  assert.equal(result.overview.totalRevenue, null);
+  assert.equal(result.overview.verifiedRealRevenue, null);
+  assert.equal(result.overview.simulatedPaymentValue, 60930000);
 });
 
 test('company overview separates booking value from successful payment revenue', async () => {
@@ -1086,7 +1088,7 @@ test('company overview separates booking value from successful payment revenue',
   );
   assert.match(
     queryText,
-    /SUM\(p\.amount\)[\s\S]+p\.status = 'SUCCESS'[\s\S]+AS total_revenue/,
+    /SUM\(p\.amount\)[\s\S]+p\.status = 'SUCCESS'[\s\S]+AS successful_payment_value/,
   );
   assert.match(queryText, /AS successful_payment_count/);
   assert.match(
@@ -1104,7 +1106,9 @@ test('company analytics maps booking counts and paid revenue independently', asy
       completed_bookings: '1',
       cancelled_bookings: '1',
       total_booking_value: '9000000',
-      total_revenue: '2500000',
+      successful_payment_value: '2500000',
+      simulated_success_amount: '2500000',
+      simulated_success_count: '1',
       successful_payment_count: '1',
       pending_unpaid_bookings: '2',
       total_tours: '3',
@@ -1118,7 +1122,10 @@ test('company analytics maps booking counts and paid revenue independently', asy
 
   assert.equal(result.overview.totalBookings, 5);
   assert.equal(result.overview.totalBookingValue, 9000000);
-  assert.equal(result.overview.totalRevenue, 2500000);
+  assert.equal(result.overview.totalRevenue, null);
+  assert.equal(result.overview.verifiedRealRevenue, null);
+  assert.equal(result.overview.totalSuccessfulPaymentValue, 2500000);
+  assert.equal(result.overview.simulatedPaymentValue, 2500000);
   assert.equal(result.overview.successfulPaymentCount, 1);
   assert.equal(result.overview.pendingUnpaidBookings, 2);
 });
@@ -1131,7 +1138,7 @@ test('company analytics returns numeric zeroes for an empty tenant', async () =>
       completed_bookings: '0',
       cancelled_bookings: '0',
       total_booking_value: '0',
-      total_revenue: '0',
+      successful_payment_value: '0',
       successful_payment_count: '0',
       pending_unpaid_bookings: '0',
       total_tours: '0',
@@ -1144,7 +1151,8 @@ test('company analytics returns numeric zeroes for an empty tenant', async () =>
   const result = await service.getCompanyAnalytics(3);
 
   assert.equal(result.overview.totalBookings, 0);
-  assert.equal(result.overview.totalRevenue, 0);
+  assert.equal(result.overview.totalRevenue, null);
+  assert.equal(result.overview.totalSuccessfulPaymentValue, 0);
   assert.equal(result.overview.totalBookingValue, 0);
   assert.deepEqual(result.bookingStatuses, []);
   assert.deepEqual(result.monthlyBookings, []);

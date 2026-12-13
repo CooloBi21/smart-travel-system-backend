@@ -51,10 +51,11 @@ async function classify(client) {
 }
 async function main() {
   const args = process.argv.slice(2);
-  if (args.some(a => !['--apply-test','--repair-pending-test','--refresh-reviews-test','--verify-insert-rollback'].includes(a)) || args.length > 1) throw new Error('Usage: node database/seeds/seed-data04-historical.js [--apply-test|--repair-pending-test|--refresh-reviews-test|--verify-insert-rollback]');
+  if (args.some(a => !['--apply-test','--repair-pending-test','--refresh-reviews-test','--verify-insert-rollback','--align-behavior-test'].includes(a)) || args.length > 1) throw new Error('Invalid DATA-04 command');
   const apply = args[0] === '--apply-test';
   const repair = args[0] === '--repair-pending-test';
   const refreshReviews = args[0] === '--refresh-reviews-test';
+  const alignBehavior = args[0] === '--align-behavior-test';
   const client = new Client({ host: '127.0.0.1', port: Number(process.env.DB_PORT || 5432), user: process.env.DB_USER, password: process.env.DB_PASSWORD, database: DATABASE });
   await client.connect();
   try {
@@ -64,6 +65,30 @@ async function main() {
       const initial = await counts(client);
       if (await classify(client) === 'SKIP') {
         if (FRESH_TEST) throw new Error('CONFLICT: fresh test namespace is occupied');
+        if (alignBehavior) {
+          const oldData=await existingDigests(client);
+          const search=await client.query(`UPDATE behavior_logs SET tour_id=NULL WHERE id BETWEEN $1 AND $2
+            AND action_type='SEARCH' AND metadata->>'dataset'=$3 AND tour_id IS NOT NULL`,[BASE-1200,BASE-1,PREFIX]);
+          for(let user=1;user<=40;user++) {
+            const fav=(await client.query('SELECT tour_id,created_at FROM favorites WHERE id=$1 AND user_id=$1',[BASE-user])).rows[0];
+            if(!fav) throw new Error('Synthetic favorite missing');
+            const bookingIndex=user<=20?120+user:80+user;
+            for(const [j,action] of [[1,'UNFAVORITE'],[2,'FAVORITE']]) {
+              const eventId=BASE-((bookingIndex-1)*8+j+1);
+              const changed=await client.query(`UPDATE behavior_logs SET action_type=$3,tour_id=$4,duration_seconds=NULL
+                WHERE id=$1 AND user_id=$2 AND metadata->>'dataset'=$5
+                AND ((action_type='VIEW' AND created_at>$6) OR (action_type=$3 AND tour_id=$4))`,[eventId,BASE-user,action,fav.tour_id,PREFIX,fav.created_at]);
+              if(changed.rowCount!==1) throw new Error('Synthetic favorite event conflict');
+            }
+            const lastId=BASE-((bookingIndex-1)*8+3);
+            await client.query('UPDATE favorites SET created_at=(SELECT created_at FROM behavior_logs WHERE id=$2) WHERE id=$1',[BASE-user,lastId]);
+          }
+          const check=(await client.query(`SELECT count(*) FILTER(WHERE action_type='SEARCH' AND tour_id IS NOT NULL)::int bad_search,
+            count(*) FILTER(WHERE action_type='FAVORITE')::int favorite,count(*) FILTER(WHERE action_type='UNFAVORITE')::int unfavorite,
+            count(*)::int total FROM behavior_logs WHERE id BETWEEN $1 AND $2 AND metadata->>'dataset'=$3`,[BASE-1200,BASE-1,PREFIX])).rows[0];
+          if(check.bad_search||check.favorite!==40||check.unfavorite!==40||check.total!==1200||JSON.stringify(oldData)!==JSON.stringify(await existingDigests(client))) throw new Error('Behavior validation failed');
+          await client.query('COMMIT'); console.log(JSON.stringify({mode:'ALIGN_BEHAVIOR_TEST',searchUpdated:search.rowCount,...check})); return;
+        }
         if (refreshReviews) {
           const oldData=await existingDigests(client);
           const before=(await client.query(`SELECT r.id,r.booking_id,r.created_at FROM reviews r JOIN bookings b ON b.id=r.booking_id
@@ -101,7 +126,7 @@ async function main() {
         await client.query('ROLLBACK');
         return;
       }
-      if (repair || refreshReviews) throw new Error('No synthetic dataset to update');
+      if (repair || refreshReviews || alignBehavior) throw new Error('No synthetic dataset to update');
       const emailCollision = await client.query('SELECT count(*)::int n FROM users WHERE email LIKE $1', [`${PREFIX}-%@example.invalid`]);
       if (emailCollision.rows[0].n) throw new Error('CONFLICT: synthetic email prefix already exists');
       const oldData = await existingDigests(client);
@@ -146,9 +171,15 @@ async function main() {
           await client.query(`INSERT INTO reviews(id,booking_id,rating,comment,created_at,updated_at) VALUES($1,$1,$4,$5,${when}+($6::int * interval '1 day')+interval '1 hour',${when}+($6::int * interval '1 day')+interval '1 hour')`, [id(i),anchor,offset,rating,comment,t.duration_days]);
         }
         for (let j=0;j<8;j++) {
-          const action = j === 6 ? 'BOOKING_INTENT' : j === 7 ? 'BOOKING' : j === 0 ? 'SEARCH' : 'VIEW';
-          await client.query(`INSERT INTO behavior_logs(id,user_id,tour_id,action_type,duration_seconds,metadata,created_at) VALUES($1,$4,$5,$6,$7,$8::jsonb,${when}-interval '8 days'+($9::int * interval '1 hour'))`, [id((i-1)*8+j+1),anchor,offset,id(user),t.id,action,action==='VIEW' ? 30+j*10 : null,JSON.stringify({ dataset:PREFIX, synthetic:true }),j===7 ? 24 : j]);
+          const pairBooking = user<=20 ? 120+user : 80+user;
+          const action = i===pairBooking && j===1 ? 'UNFAVORITE' : i===pairBooking && j===2 ? 'FAVORITE' : j === 6 ? 'BOOKING_INTENT' : j === 7 ? 'BOOKING' : j === 0 ? 'SEARCH' : 'VIEW';
+          const eventTour = action==='SEARCH' ? null : action==='FAVORITE'||action==='UNFAVORITE' ? tours[(user-1)%tours.length].id : t.id;
+          await client.query(`INSERT INTO behavior_logs(id,user_id,tour_id,action_type,duration_seconds,metadata,created_at) VALUES($1,$4,$5,$6,$7,$8::jsonb,${when}-interval '8 days'+($9::int * interval '1 hour'))`, [id((i-1)*8+j+1),anchor,offset,id(user),eventTour,action,action==='VIEW' ? 30+j*10 : null,JSON.stringify({ dataset:PREFIX, synthetic:true }),j===7 ? 24 : j]);
         }
+      }
+      for(let user=1;user<=40;user++) {
+        const bookingIndex=user<=20?120+user:80+user;
+        await client.query('UPDATE favorites SET created_at=(SELECT created_at FROM behavior_logs WHERE id=$2) WHERE id=$1',[id(user),id((bookingIndex-1)*8+3)]);
       }
       const after = await counts(client);
       if (JSON.stringify(after)!==JSON.stringify(expected)) throw new Error('Post-insert counts mismatch');

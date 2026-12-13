@@ -13,7 +13,7 @@ export class AnalyticsRepository {
       confirmed_bookings: string;
       completed_bookings: string;
       cancelled_bookings: string;
-      total_revenue: string | null;
+      successful_payment_value: string | null;
       total_booking_value: string | null;
       successful_payment_count: string;
       simulated_success_count: string;
@@ -73,7 +73,7 @@ export class AnalyticsRepository {
           (
             SELECT COALESCE(SUM(p.amount), 0)
             FROM successful_payments p
-          ) AS total_revenue,
+          ) AS successful_payment_value,
 
           (
             SELECT COUNT(*)
@@ -205,10 +205,12 @@ export class AnalyticsRepository {
       confirmed_bookings: string;
       completed_bookings: string;
       cancelled_bookings: string;
-      total_revenue: string | null;
+      successful_payment_value: string | null;
       total_booking_value: string | null;
       successful_payment_count: string;
       pending_unpaid_bookings: string;
+      simulated_success_amount: string | null;
+      simulated_success_count: string;
       total_tours: string;
       published_tours: string;
     }>(
@@ -278,7 +280,25 @@ export class AnalyticsRepository {
               ON t.id = td.tour_id
             WHERE t.company_id = $1
               AND p.status = 'SUCCESS'
-          ) AS total_revenue,
+          ) AS successful_payment_value,
+
+          (
+            SELECT COALESCE(SUM(p.amount), 0)
+            FROM public.payments p
+            INNER JOIN public.bookings b ON b.id=p.booking_id
+            INNER JOIN public.tour_departures td ON td.id=b.tour_departure_id
+            INNER JOIN public.tours t ON t.id=td.tour_id
+            WHERE t.company_id=$1 AND p.status='SUCCESS' AND p.payment_method='SIMULATED'
+          ) AS simulated_success_amount,
+
+          (
+            SELECT COUNT(*)
+            FROM public.payments p
+            INNER JOIN public.bookings b ON b.id=p.booking_id
+            INNER JOIN public.tour_departures td ON td.id=b.tour_departure_id
+            INNER JOIN public.tours t ON t.id=td.tour_id
+            WHERE t.company_id=$1 AND p.status='SUCCESS' AND p.payment_method='SIMULATED'
+          ) AS simulated_success_count,
 
           (
             SELECT COUNT(*)

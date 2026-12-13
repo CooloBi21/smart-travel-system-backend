@@ -36,9 +36,9 @@ export class AnalyticsService {
           overview.cancelled_bookings,
         ),
 
-        totalRevenue: Number(
-          overview.total_revenue ?? 0,
-        ),
+        // Contract: null means unverified, not zero. Payment totals include test methods.
+        totalRevenue: null,
+        verifiedRealRevenue: null,
 
         totalBookingValue: Number(
           overview.total_booking_value ?? 0,
@@ -49,8 +49,9 @@ export class AnalyticsService {
         ),
 
         totalSuccessfulPaymentValue: Number(
-          overview.total_revenue ?? 0,
+          overview.successful_payment_value ?? 0,
         ),
+        simulatedPaymentValue: Number(overview.simulated_success_amount ?? 0),
 
         successfulPaymentsByMethod: {
           SIMULATED: {
@@ -130,7 +131,11 @@ export class AnalyticsService {
         confirmedBookings: Number(overview.confirmed_bookings),
         completedBookings: Number(overview.completed_bookings),
         cancelledBookings: Number(overview.cancelled_bookings),
-        totalRevenue: Number(overview.total_revenue ?? 0),
+        totalRevenue: null,
+        verifiedRealRevenue: null,
+        totalSuccessfulPaymentValue: Number(overview.successful_payment_value ?? 0),
+        simulatedPaymentValue: Number(overview.simulated_success_amount ?? 0),
+        simulatedPaymentCount: Number(overview.simulated_success_count ?? 0),
         totalBookingValue: Number(
           overview.total_booking_value ?? 0,
         ),
