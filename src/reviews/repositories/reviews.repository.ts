@@ -281,7 +281,7 @@ export class ReviewsRepository {
       | 'POSITIVE'
       | 'NEUTRAL'
       | 'NEGATIVE',
-    sentimentConfidence: number,
+    sentimentConfidence: number | null,
     sentimentModelVersion: string,
     expectedComment: string,
   ): Promise<ReviewRecord | null> {

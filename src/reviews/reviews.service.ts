@@ -4,8 +4,10 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { AiService } from '../ai/ai.service';
+import { GeminiSentimentService } from '../ai/gemini-sentiment.service';
 import { BookingsRepository } from '../bookings/repositories/bookings.repository';
 import {
   ReviewRecord,
@@ -23,6 +25,7 @@ export class ReviewsService {
     private readonly reviewsRepository: ReviewsRepository,
     private readonly bookingsRepository: BookingsRepository,
     private readonly aiService: AiService,
+    @Optional() private readonly geminiSentiment?: GeminiSentimentService,
   ) {}
 
   async getPublicReviews(companySlug: string, tourSlug: string) {
@@ -212,9 +215,8 @@ export class ReviewsService {
   ): Promise<ReviewRecord> {
     try {
       const sentiment = await this.withSentimentTimeout(
-        this.aiService.analyzeSentiment({
-          text: review.comment,
-        }),
+        (async () => (await this.geminiSentiment?.classify(review.comment)) ??
+          this.aiService.analyzeSentiment({ text: review.comment }))(),
       );
 
       return (
