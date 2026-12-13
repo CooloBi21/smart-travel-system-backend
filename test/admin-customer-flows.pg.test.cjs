@@ -179,7 +179,7 @@ before(async () => {
   process.env.DB_PORT = testUrl.port || '5432';
   process.env.DB_USER = decodeURIComponent(testUrl.username);
   process.env.DB_PASSWORD = decodeURIComponent(testUrl.password);
-  process.env.DB_TARGET_NAME = 'smart_travel_system_v2_test';
+  process.env.DB_TARGET_NAME = target.name;
   process.env.PAYMENT_SIMULATION_ENABLED = 'true';
   process.env.MIGRATION_DATABASE_URL = '';
   process.env.DATABASE_URL = '';
@@ -442,8 +442,13 @@ test('FLOW-02 payment success confirms once; failure and duplicate payment remai
   const booking = await request(`/bookings/${ids.booking}`, { token: tokens.customer });
   assert.equal(booking.data.status, 'CONFIRMED');
   assert.equal(booking.data.payment.status, 'SUCCESS');
+  const duplicateSimulation = await request(`/payments/${ids.payment}/simulate`, { token: tokens.customer, method: 'POST', body: { result: 'SUCCESS' } });
+  assert.equal(duplicateSimulation.status, 201);
+  assert.equal(duplicateSimulation.data.status, 'SUCCESS');
   const duplicate = await request('/payments', { token: tokens.customer, method: 'POST', body: { bookingId: ids.booking } });
-  assert.equal(duplicate.status, 400);
+  assert.equal(duplicate.status, 201);
+  assert.equal(duplicate.data.payment.id, ids.payment);
+  assert.equal((await db.query('SELECT count(*)::int n FROM payments WHERE booking_id=$1 AND status=$2', [ids.booking, 'SUCCESS'])).rows[0].n, 1);
 
   const pending = (await db.query(`SELECT id FROM bookings WHERE user_id=$1 AND tour_departure_id=$2`, [ids.customer, ids.fullDeparture])).rows[0];
   if (pending) {

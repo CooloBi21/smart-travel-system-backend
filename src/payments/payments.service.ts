@@ -652,28 +652,47 @@ export class PaymentsService {
         );
       }
 
-      if (booking.status !== 'PENDING') {
-        throw new BadRequestException(
-          `Booking cannot be paid because its current status is "${booking.status}".`,
-        );
+      if (booking.status === 'PENDING') {
+        assertDepartureIsUpcoming(booking.departureDate);
       }
-
-      assertDepartureIsUpcoming(booking.departureDate);
 
       const successfulPaymentResult = await client.query(
         `
-          SELECT id
+          SELECT
+            id,
+            booking_id AS "bookingId",
+            amount,
+            currency,
+            payment_method AS "paymentMethod",
+            status,
+            transaction_reference AS "transactionReference",
+            paid_at AS "paidAt",
+            failure_reason AS "failureReason",
+            created_at AS "createdAt",
+            updated_at AS "updatedAt"
           FROM public.payments
           WHERE booking_id = $1
             AND status = 'SUCCESS'
+          ORDER BY paid_at DESC NULLS LAST, id DESC
           LIMIT 1
         `,
         [bookingId],
       );
 
-      if (successfulPaymentResult.rows[0]) {
+      const totalAmount = Number(booking.guestCount) * Number(booking.unitPrice);
+      const successfulPayment = successfulPaymentResult.rows[0] as PaymentRecord | undefined;
+      if (successfulPayment && ['CONFIRMED', 'COMPLETED'].includes(booking.status)) {
+        return { payment: successfulPayment, totalAmount };
+      }
+      if (successfulPayment) {
         throw new BadRequestException(
-          'This booking has already been paid successfully.',
+          'Successful payment exists but the booking state is inconsistent.',
+        );
+      }
+
+      if (booking.status !== 'PENDING') {
+        throw new BadRequestException(
+          `Booking cannot be paid because its current status is "${booking.status}".`,
         );
       }
 
@@ -684,9 +703,6 @@ export class PaymentsService {
       if (competingPayment.rows.length > 0) {
         throw new ConflictException('A payment attempt is still pending. Resolve it before creating another payment.');
       }
-
-      const totalAmount =
-        Number(booking.guestCount) * Number(booking.unitPrice);
 
       if (!Number.isFinite(totalAmount) || totalAmount < 0) {
         throw new BadRequestException(
@@ -776,13 +792,9 @@ export class PaymentsService {
         );
       }
 
-      if (booking.status !== 'PENDING') {
-        throw new BadRequestException(
-          `Booking cannot be paid because its current status is "${booking.status}".`,
-        );
+      if (booking.status === 'PENDING') {
+        assertDepartureIsUpcoming(booking.departureDate);
       }
-
-      assertDepartureIsUpcoming(booking.departureDate);
 
       const paymentResult = await client.query<PaymentRecord>(
         `
@@ -815,7 +827,19 @@ export class PaymentsService {
         throw new ConflictException('Only simulated payments can be processed by simulation.');
       }
 
+      if (
+        dto.result === 'SUCCESS' &&
+        payment.status === 'SUCCESS' &&
+        ['CONFIRMED', 'COMPLETED'].includes(booking.status)
+      ) {
+        return payment;
+      }
 
+      if (booking.status !== 'PENDING') {
+        throw new BadRequestException(
+          `Booking cannot be paid because its current status is "${booking.status}".`,
+        );
+      }
 
       if (payment.status !== 'PENDING') {
         throw new BadRequestException(

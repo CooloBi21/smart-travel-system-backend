@@ -213,7 +213,8 @@ test('concurrent simulation success confirms only once', {skip:!enabled,timeout:
   const {id,baseline}=await newScenario();
   const p=await services(observer).payments.createPayment(ids.customer,id);
   const sim=s=>s.payments.simulatePayment(ids.customer,p.payment.id,{result:'SUCCESS'});
-  const [a,b]=await race(sim,sim); assert.ok(a.value && b.error);
+  const [a,b]=await race(sim,sim); assert.ok(a.value && b.value);
+  assert.equal(a.value.status, 'SUCCESS'); assert.equal(b.value.status, 'SUCCESS');
   await check(id,'CONFIRMED','SUCCESS','SIMULATED',baseline);
 });
 

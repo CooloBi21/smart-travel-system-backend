@@ -1,5 +1,7 @@
 const DEVELOPMENT_DATABASE = 'smart_travel_system_v2';
 const TEST_DATABASE = 'smart_travel_system_v2_test';
+const DATA03_TEST_DATABASE = 'smart_travel_system_v2_data03_test';
+const ALLOWED_TEST_DATABASES = new Set([TEST_DATABASE, DATA03_TEST_DATABASE]);
 
 function databaseNameFromUrl(connectionString) {
   if (!connectionString) throw new Error('TEST_DATABASE_REQUIRED: STS_TEST_DATABASE_URL is missing.');
@@ -12,6 +14,9 @@ function databaseNameFromUrl(connectionString) {
   if (!['postgres:', 'postgresql:'].includes(url.protocol)) {
     throw new Error('STS_TEST_DATABASE_URL must use the postgres protocol.');
   }
+  if (!['localhost', '127.0.0.1', '::1', '[::1]'].includes(url.hostname)) {
+    throw new Error('Safety stop: test database host must be loopback.');
+  }
   return decodeURIComponent(url.pathname.replace(/^\//, ''));
 }
 
@@ -20,21 +25,22 @@ function assertSafeTestDatabaseUrl(connectionString) {
   if (database === DEVELOPMENT_DATABASE) {
     throw new Error('Safety stop: concurrency tests cannot target the development database.');
   }
-  if (database !== TEST_DATABASE || !database.endsWith('_test')) {
-    throw new Error(`Safety stop: expected dedicated test database ${TEST_DATABASE}.`);
+  if (!ALLOWED_TEST_DATABASES.has(database)) {
+    throw new Error('Safety stop: database is not on the dedicated local test allowlist.');
   }
   return database;
 }
 
 function assertConnectedTestDatabase(database) {
-  if (database !== TEST_DATABASE || database === DEVELOPMENT_DATABASE || !database.endsWith('_test')) {
-    throw new Error(`Safety stop: connected database must be ${TEST_DATABASE}.`);
+  if (!ALLOWED_TEST_DATABASES.has(database) || database === DEVELOPMENT_DATABASE) {
+    throw new Error('Safety stop: connected database is not on the dedicated local test allowlist.');
   }
 }
 
 module.exports = {
   DEVELOPMENT_DATABASE,
   TEST_DATABASE,
+  DATA03_TEST_DATABASE,
   databaseNameFromUrl,
   assertSafeTestDatabaseUrl,
   assertConnectedTestDatabase,

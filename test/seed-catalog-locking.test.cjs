@@ -26,16 +26,25 @@ test('tour and departure upserts have booking-history guards', () => {
 
 test('PostgreSQL concurrency safety rejects development and unknown databases', () => {
   assert.throws(
-    () => assertSafeTestDatabaseUrl('postgresql://local.invalid/smart_travel_system_v2'),
+    () => assertSafeTestDatabaseUrl('postgresql://localhost/smart_travel_system_v2'),
     /development database/,
   );
   assert.throws(
-    () => assertSafeTestDatabaseUrl('postgresql://local.invalid/another_database'),
-    /dedicated test database/,
+    () => assertSafeTestDatabaseUrl('postgresql://localhost/another_database'),
+    /dedicated local test allowlist/,
+  );
+  assert.throws(
+    () => assertSafeTestDatabaseUrl('postgresql://remote.example/smart_travel_system_v2_data03_test'),
+    /host must be loopback/,
   );
   assert.equal(
-    assertSafeTestDatabaseUrl('postgresql://local.invalid/smart_travel_system_v2_test'),
+    assertSafeTestDatabaseUrl('postgresql://localhost/smart_travel_system_v2_test'),
     'smart_travel_system_v2_test',
   );
+  assert.equal(
+    assertSafeTestDatabaseUrl('postgresql://[::1]/smart_travel_system_v2_data03_test'),
+    'smart_travel_system_v2_data03_test',
+  );
+  assertConnectedTestDatabase('smart_travel_system_v2_data03_test');
   assert.throws(() => assertConnectedTestDatabase('smart_travel_system_v2'));
 });
