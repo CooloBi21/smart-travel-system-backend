@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AiService } from './ai.service';
+import { GeminiChatService } from './gemini-chat.service';
 import { RuleBasedAiProvider } from './providers/rule-based-ai.provider';
 import { OpenAiEmbeddingsService } from './openai-embeddings.service';
 import { GeminiEmbeddingsService } from './gemini-embeddings.service';
@@ -9,6 +10,7 @@ import { EmbeddingProviderService } from './embedding-provider.service';
 @Module({
   providers: [
     AiService,
+    GeminiChatService,
     OpenAiEmbeddingsService,
     GeminiEmbeddingsService,
     EmbeddingProviderService,
@@ -19,6 +21,7 @@ import { EmbeddingProviderService } from './embedding-provider.service';
   ],
   exports: [
     AiService,
+    GeminiChatService,
     OpenAiEmbeddingsService,
     GeminiEmbeddingsService,
     EmbeddingProviderService,
