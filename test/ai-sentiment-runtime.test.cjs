@@ -41,5 +41,13 @@ test('SENT-06: create and edit review persist Gemini metadata; rating not used',
  assert.equal(a.sentimentLabel,'NEGATIVE');assert.equal(b.sentimentConfidence,null);assert.deepEqual(calls,[1,2].map(()=>({id:1,...expected,expectedComment:text})));
 });
 test('SENT-07: provider failure leaves existing rule-based result and review intact',async t=>{
- t.mock.method(globalThis,'fetch',async()=>({ok:false,status:429}));const {svc,calls}=setup(provider());const result=await svc.createReview(7,{bookingId:2,rating:1,comment:text});assert.equal(result.sentimentModelVersion,'rule-based-v1');assert.equal(calls.length,1);assert.equal(result.comment,text);
+ t.mock.method(globalThis,'fetch',async()=>({ok:false,status:429}));const {svc,calls}=setup(provider());const result=await svc.createReview(7,{bookingId:2,rating:1,comment:text});assert.equal(result.sentimentModelVersion,'rule-based-v2');assert.equal(calls.length,1);assert.equal(result.comment,text);
+});
+test('SENT-08: rule-based-v2 is persisted on both create and edit when Gemini is unavailable',async t=>{
+ t.mock.method(globalThis,'fetch',async()=>({ok:false,status:429}));const {svc,calls}=setup(provider());
+ const created=await svc.createReview(7,{bookingId:2,rating:1,comment:'Chuyến đi rất tuyệt vời.'});
+ const updated=await svc.updateReview(7,1,{rating:1,comment:'Dịch vụ rất tệ.'});
+ assert.deepEqual([created.sentimentLabel,updated.sentimentLabel],['POSITIVE','NEGATIVE']);
+ assert.deepEqual([created.sentimentModelVersion,updated.sentimentModelVersion],['rule-based-v2','rule-based-v2']);
+ assert.equal(calls.length,2);
 });

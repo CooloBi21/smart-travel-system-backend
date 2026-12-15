@@ -69,7 +69,7 @@ async function main(){
     const result=await classifier.analyzeSentiment({text});
     assert.ok(LABELS.includes(result.label),'Invalid label');
     assert.ok(Number.isFinite(result.confidence)&&result.confidence>=0&&result.confidence<=1,'Invalid confidence');
-    assert.equal(result.modelVersion,'rule-based-v1','Unexpected provider version; review baseline first');
+    assert.equal(result.modelVersion,'rule-based-v2','Unexpected provider version; review baseline first');
     return result;
   }
   for(const [text,expected] of [['Tuyệt vời','POSITIVE'],['TỆ','NEGATIVE'],['Lịch trình đã kết thúc.','NEUTRAL']]){
@@ -94,7 +94,7 @@ async function main(){
   const challengeResults=[];
   for(const [text,expected] of challenge)challengeResults.push({text,expected,predicted:(await predict(text)).label});
   const results={
-    evaluation:'DATA04_SEED_TEXT_BASELINE',modelVersion:'rule-based-v1',
+    evaluation:'DATA04_SEED_TEXT_BASELINE',modelVersion:'rule-based-v2',
     reference:'Rating-derived proxy labels, not human-annotated ground truth',
     fullComments:await evaluate(rows),
     baseSentencesDiagnostic:await evaluate([...groups.values()]),
