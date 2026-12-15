@@ -68,7 +68,7 @@ for (const mode of ['SIMULATED', 'VNPAY']) {
       if (sql.includes("status = 'PENDING'") && sql.includes('FOR UPDATE')) return { rows: [{ id: 10 }] };
       throw new Error(`Unexpected query: ${sql}`);
     } };
-    const config = { get: (key) => ({ PAYMENT_SIMULATION_ENABLED: 'true', VNPAY_TMN_CODE: 'test', VNPAY_HASH_SECRET: 'test', VNPAY_PAYMENT_URL: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html', VNPAY_RETURN_URL: 'https://example.invalid' })[key] };
+    const config = { get: (key) => ({ PAYMENT_SIMULATION_ENABLED: 'true', VNPAY_TEST_ENABLED: 'true', VNPAY_TEST_ENVIRONMENT: 'TEST', VNPAY_TEST_TMN_CODE: 'test', VNPAY_TEST_HASH_SECRET: 'test', VNPAY_TEST_PAYMENT_URL: 'https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html', VNPAY_TEST_QUERY_URL: '', VNPAY_TEST_RETURN_URL: 'https://example.invalid/api/payments/vnpay/return', VNPAY_TEST_IPN_URL: 'https://example.invalid/api/payments/vnpay/ipn', VNPAY_TEST_API_VERSION: '2.1.0', VNPAY_TEST_EXPIRE_MINUTES: '15' })[key] };
     const service = new PaymentsService({ withTransaction: (fn) => fn(client) }, {}, config);
     const operation = mode === 'VNPAY' ? service.createVnpayPayment(7, 41, '127.0.0.1') : service.createPayment(7, 41);
     await assert.rejects(operation, /pending/i);

@@ -63,6 +63,7 @@ export class PaymentsService {
       hashSecret: get('VNPAY_HASH_SECRET'),
       paymentUrl: get('VNPAY_PAYMENT_URL'),
       returnUrl: get('VNPAY_RETURN_URL'),
+      apiVersion: '2.1.0',
       queryUrl:
         get('VNPAY_QUERY_URL') ||
         'https://sandbox.vnpayment.vn/merchant_webapi/api/transaction',
@@ -94,6 +95,81 @@ export class PaymentsService {
     return config;
   }
 
+  private getVnpayTestConfig() {
+    const get = (key: string) =>
+      this.configService?.get<string>(key)?.trim() || '';
+    if (get('VNPAY_TEST_ENABLED').toLowerCase() !== 'true' || get('VNPAY_TEST_ENVIRONMENT') !== 'TEST') {
+      throw new ServiceUnavailableException('VNPay TEST is not explicitly enabled.');
+    }
+    const config = {
+      tmnCode: get('VNPAY_TEST_TMN_CODE'),
+      hashSecret: get('VNPAY_TEST_HASH_SECRET'),
+      paymentUrl: get('VNPAY_TEST_PAYMENT_URL'),
+      queryUrl: get('VNPAY_TEST_QUERY_URL'),
+      returnUrl: get('VNPAY_TEST_RETURN_URL'),
+      ipnUrl: get('VNPAY_TEST_IPN_URL'),
+      apiVersion: get('VNPAY_TEST_API_VERSION'),
+      expirationMinutes: get('VNPAY_TEST_EXPIRE_MINUTES'),
+      frontendUrl: get('FRONTEND_URL') || 'http://localhost:5173',
+    };
+    const missing = Object.entries(config)
+      .filter(([key, value]) => !['frontendUrl', 'queryUrl'].includes(key) && !value)
+      .map(([key]) => key);
+    if (missing.length) {
+      throw new ServiceUnavailableException(`VNPay TEST is not configured (${missing.join(', ')}).`);
+    }
+    if (!/^\d+(?:\.\d+){1,2}$/.test(config.apiVersion)) {
+      throw new ServiceUnavailableException('VNPAY_TEST_API_VERSION must match the version supplied by the TEST merchant.');
+    }
+    const expirationMinutes = Number(config.expirationMinutes);
+    if (!Number.isInteger(expirationMinutes) || expirationMinutes < 1 || expirationMinutes > 120) {
+      throw new ServiceUnavailableException('VNPAY_TEST_EXPIRE_MINUTES must be an integer from 1 to 120 per the TEST merchant specification.');
+    }
+    let returnUrl: URL | null = null;
+    let ipnUrl: URL | null = null;
+    for (const [name, value] of [
+      ['VNPAY_TEST_PAYMENT_URL', config.paymentUrl],
+      ...(config.queryUrl ? [['VNPAY_TEST_QUERY_URL', config.queryUrl]] : []),
+      ['VNPAY_TEST_RETURN_URL', config.returnUrl],
+      ['VNPAY_TEST_IPN_URL', config.ipnUrl],
+    ]) {
+      let url: URL;
+      try {
+        url = new URL(value);
+      } catch {
+        throw new ServiceUnavailableException(`${name} must be a valid HTTPS URL from the TEST merchant specification.`);
+      }
+      if (url.protocol !== 'https:' || url.port || url.username || url.password) {
+        throw new ServiceUnavailableException(`${name} must use HTTPS without credentials or a custom port.`);
+      }
+      if (name === 'VNPAY_TEST_RETURN_URL') returnUrl = url;
+      if (name === 'VNPAY_TEST_IPN_URL') ipnUrl = url;
+      if (name === 'VNPAY_TEST_PAYMENT_URL' &&
+          (url.hostname !== 'sandbox.vnpaytest.vn' || url.pathname !== '/paymentv2/vpcpay.html')) {
+        throw new ServiceUnavailableException('VNPAY_TEST_PAYMENT_URL must use the approved TEST merchant payment endpoint.');
+      }
+      if (name === 'VNPAY_TEST_QUERY_URL' && url.hostname !== 'sandbox.vnpaytest.vn') {
+        throw new ServiceUnavailableException('VNPAY_TEST_QUERY_URL must use the approved TEST merchant host.');
+      }
+    }
+    if (
+      !returnUrl || !ipnUrl ||
+      returnUrl.origin !== ipnUrl.origin ||
+      returnUrl.pathname !== '/api/payments/vnpay/return' ||
+      ipnUrl.pathname !== '/api/payments/vnpay/ipn' ||
+      returnUrl.search || returnUrl.hash || ipnUrl.search || ipnUrl.hash
+    ) {
+      throw new ServiceUnavailableException('VNPay TEST Return/IPN URLs must target the matching public API callbacks on one Backend origin.');
+    }
+    return config;
+  }
+
+  private getConfigForTransactionReference(reference: string) {
+    return reference.startsWith('VNPT')
+      ? this.getVnpayTestConfig()
+      : this.getVnpayConfig();
+  }
+
   private assertSimulationEnabled(): void {
     if (this.configService?.get<string>('PAYMENT_SIMULATION_ENABLED')?.trim().toLowerCase() !== 'true') {
       throw new ForbiddenException('Simulated payments are disabled.');
@@ -116,7 +192,7 @@ export class PaymentsService {
       throw new BadRequestException('Invalid booking ID.');
     }
 
-    const config = this.getVnpayConfig();
+    const config = this.getVnpayTestConfig();
     const result = await this.databaseService.withTransaction(
       async (client) => {
         const bookingResult = await client.query<BookingPaymentContext>(
@@ -181,7 +257,7 @@ export class PaymentsService {
         }
 
         const transactionReference =
-          `VNP${Date.now()}${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+          `VNPT${Date.now()}${randomUUID().replace(/-/g, '').slice(0, 12)}`;
         const paymentResult = await client.query<PaymentRecord>(
           `
             INSERT INTO public.payments (
@@ -210,9 +286,9 @@ export class PaymentsService {
     );
 
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + 15 * 60 * 1000);
+    const expiresAt = new Date(now.getTime() + Number(config.expirationMinutes) * 60 * 1000);
     const parameters = {
-      vnp_Version: '2.1.0',
+      vnp_Version: config.apiVersion,
       vnp_Command: 'pay',
       vnp_TmnCode: config.tmnCode,
       vnp_Amount: String(result.amount * 100),
@@ -243,9 +319,9 @@ export class PaymentsService {
   }> {
     const reference = query.vnp_TxnRef || 'missing';
     this.logger.log(`VNPay IPN received txnRef=${reference}`);
-    let config: ReturnType<PaymentsService['getVnpayConfig']>;
+    let config: ReturnType<PaymentsService['getVnpayConfig']> | ReturnType<PaymentsService['getVnpayTestConfig']>;
     try {
-      config = this.getVnpayConfig();
+      config = this.getConfigForTransactionReference(reference);
     } catch {
       this.logger.error(`VNPay IPN rejected txnRef=${reference} reason=config`);
       return { RspCode: '99', Message: 'Merchant configuration unavailable' };
@@ -425,7 +501,12 @@ export class PaymentsService {
       throw new ConflictException('Only a pending VNPay payment can be reconciled.');
     }
 
-    const config = this.getVnpayConfig();
+    const config = this.getConfigForTransactionReference(payment.transactionReference);
+    if (!config.queryUrl) {
+      throw new ServiceUnavailableException(
+        'QueryDR is not configured for this merchant; payment confirmation must arrive through the signed IPN.',
+      );
+    }
     const nowMs = Date.now();
     for (const [id, request] of this.reconciliationRequests) {
       if (!request.inFlight && request.nextAllowed <= nowMs) this.reconciliationRequests.delete(id);
@@ -438,13 +519,13 @@ export class PaymentsService {
     this.reconciliationRequests.set(paymentId, requestState);
     try {
     const now = new Date();
-    const timestamp = /^VNP(\d{13})/.exec(payment.transactionReference)?.[1];
+    const timestamp = /^(?:VNP|VNPT)(\d{13})/.exec(payment.transactionReference)?.[1];
     const transactionDate = formatVnpayDate(
       timestamp ? new Date(Number(timestamp)) : new Date(payment.createdAt),
     );
     const body: Record<string, string> = {
       vnp_RequestId: randomUUID().replace(/-/g, '').slice(0, 32),
-      vnp_Version: '2.1.0',
+      vnp_Version: config.apiVersion || '2.1.0',
       vnp_Command: 'querydr',
       vnp_TmnCode: config.tmnCode,
       vnp_TxnRef: payment.transactionReference,
@@ -576,7 +657,7 @@ export class PaymentsService {
   async getVnpayReturnRedirect(
     query: Record<string, string>,
   ): Promise<string> {
-    const config = this.getVnpayConfig();
+    const config = this.getConfigForTransactionReference(query.vnp_TxnRef || '');
     const frontendUrl = config.frontendUrl.replace(/\/$/, '');
 
     if (

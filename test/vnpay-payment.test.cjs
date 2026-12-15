@@ -12,29 +12,46 @@ const {
 const SECRET = 'sandbox-test-secret';
 const TMN_CODE = 'TESTCODE';
 
-function configService() {
+function configService(overrides = {}) {
   const values = {
+    VNPAY_TEST_ENABLED: 'true',
+    VNPAY_TEST_ENVIRONMENT: 'TEST',
+    VNPAY_TEST_TMN_CODE: TMN_CODE,
+    VNPAY_TEST_HASH_SECRET: SECRET,
+    VNPAY_TEST_PAYMENT_URL: 'https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html',
+    VNPAY_TEST_QUERY_URL: '',
+    VNPAY_TEST_RETURN_URL: 'https://merchant.example/api/payments/vnpay/return',
+    VNPAY_TEST_IPN_URL: 'https://merchant.example/api/payments/vnpay/ipn',
+    VNPAY_TEST_API_VERSION: '2.1.0',
+    VNPAY_TEST_EXPIRE_MINUTES: '15',
     VNPAY_TMN_CODE: TMN_CODE,
     VNPAY_HASH_SECRET: SECRET,
     VNPAY_PAYMENT_URL: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
     VNPAY_RETURN_URL: 'https://merchant.example/api/payments/vnpay/return',
     FRONTEND_URL: 'http://localhost:5173',
   };
+  Object.assign(values, overrides);
   return { get: (key) => values[key] };
 }
 
-test('VNPay payment creation rejects non-sandbox gateway configuration before writing', async () => {
+test('new VNPay TEST configuration rejects disabled or unsafe endpoints before writing', async () => {
   for (const override of [
-    { VNPAY_PAYMENT_URL: 'https://vnpayment.vn/paymentv2/vpcpay.html' },
-    { VNPAY_PAYMENT_URL: 'http://sandbox.vnpayment.vn/paymentv2/vpcpay.html' },
-    { VNPAY_PAYMENT_URL: 'https://sandbox.vnpayment.vn.attacker.example/pay' },
-    { VNPAY_QUERY_URL: 'https://vnpayment.vn/merchant_webapi/api/transaction' },
+    { VNPAY_TEST_ENABLED: 'false' },
+    { VNPAY_TEST_ENVIRONMENT: 'PRODUCTION' },
+    { VNPAY_TEST_PAYMENT_URL: 'http://sandbox.vnpaytest.vn/paymentv2/vpcpay.html' },
+    { VNPAY_TEST_PAYMENT_URL: 'https://elsewhere.vnpaytest.vn/paymentv2/vpcpay.html' },
+    { VNPAY_TEST_QUERY_URL: 'https://user:pass@sandbox.vnpaytest.vn/query' },
+    { VNPAY_TEST_IPN_URL: '' },
+    { VNPAY_TEST_API_VERSION: 'not-a-version' },
+    { VNPAY_TEST_EXPIRE_MINUTES: '0' },
+    { VNPAY_TEST_IPN_URL: 'https://other.example/api/payments/vnpay/ipn' },
+    { VNPAY_TEST_RETURN_URL: 'https://merchant.example/wrong/return' },
   ]) {
     let wrote = false;
     const original = configService();
     const config = { get: (key) => override[key] ?? original.get(key) };
     const service = new PaymentsService({ withTransaction: async () => { wrote = true; } }, {}, config);
-    await assert.rejects(service.createVnpayPayment(7, 41, '127.0.0.1'), /Sandbox/);
+    await assert.rejects(service.createVnpayPayment(7, 41, '127.0.0.1'), /TEST|HTTPS|version|callbacks/);
     assert.equal(wrote, false);
   }
 });
@@ -54,6 +71,32 @@ function signedCallback(overrides = {}) {
   };
 }
 
+test('new TEST payment URL uses configured merchant, API version, amount and unique TEST reference', async () => {
+  const statements = [];
+  const client = { query: async (sql, values) => {
+    statements.push(sql);
+    if (sql.includes('FROM public.bookings b')) return { rows: [{ id: 41, userId: 7, guestCount: 2, unitPrice: 125000, status: 'PENDING', departureDate: new Date(Date.now() + 86400000).toISOString() }] };
+    if (sql.includes("status = 'SUCCESS'")) return { rows: [] };
+    if (sql.includes("status = 'PENDING'") && sql.includes('FOR UPDATE')) return { rows: [] };
+    if (sql.includes('INSERT INTO public.payments')) return { rows: [{ id: 91, bookingId: 41, amount: 250000, currency: 'VND', paymentMethod: 'VNPAY', status: 'PENDING', transactionReference: values[2], createdAt: new Date() }] };
+    throw new Error(`Unexpected SQL: ${sql}`);
+  } };
+  const service = new PaymentsService({ withTransaction: (fn) => fn(client) }, {}, configService());
+  const result = await service.createVnpayPayment(7, 41, '127.0.0.1');
+  const url = new URL(result.paymentUrl);
+  assert.equal(url.origin + url.pathname, 'https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html');
+  assert.equal(url.searchParams.get('vnp_TmnCode'), TMN_CODE);
+  assert.equal(url.searchParams.get('vnp_Version'), '2.1.0');
+  assert.equal(url.searchParams.get('vnp_Amount'), '25000000');
+  assert.match(url.searchParams.get('vnp_CreateDate'), /^\d{14}$/);
+  assert.match(url.searchParams.get('vnp_ExpireDate'), /^\d{14}$/);
+  assert.equal(url.searchParams.get('vnp_CurrCode'), 'VND');
+  assert.match(url.searchParams.get('vnp_TxnRef'), /^VNPT\d{13}[a-f0-9]{12}$/);
+  assert.equal(url.searchParams.get('vnp_ReturnUrl'), 'https://merchant.example/api/payments/vnpay/return');
+  assert.equal(verifyVnpaySignature(Object.fromEntries(url.searchParams), SECRET), true);
+  assert.equal(result.payment.status, 'PENDING');
+});
+
 function payment(status = 'PENDING') {
   return {
     id: 91,
@@ -70,7 +113,7 @@ function payment(status = 'PENDING') {
   };
 }
 
-function createIpnService(paymentStatus = 'PENDING') {
+function createIpnService(paymentStatus = 'PENDING', config = configService()) {
   const statements = [];
   const client = {
     query: async (text) => {
@@ -108,7 +151,7 @@ function createIpnService(paymentStatus = 'PENDING') {
     },
   };
   return {
-    service: new PaymentsService(database, {}, configService()),
+    service: new PaymentsService(database, {}, config),
     statements,
     getTransactions: () => transactions,
   };
@@ -146,9 +189,9 @@ function signedQueryResponse(overrides = {}) {
   return { ...response, vnp_SecureHash: signVnpayRaw(checksum, SECRET) };
 }
 
-function createQueryService({ ownerId = 7, paymentStatus = 'PENDING', bookingStatus = 'PENDING', lockedStatus = paymentStatus, paymentMethod = 'VNPAY' } = {}) {
+function createQueryService({ ownerId = 7, paymentStatus = 'PENDING', bookingStatus = 'PENDING', lockedStatus = paymentStatus, paymentMethod = 'VNPAY', transactionReference = 'VNP-TEST-1', config = configService() } = {}) {
   const statements = [];
-  const record = { ...payment(paymentStatus), paymentMethod, userId: ownerId, bookingStatus };
+  const record = { ...payment(paymentStatus), paymentMethod, transactionReference, userId: ownerId, bookingStatus };
   const client = {
     query: async (text) => {
       statements.push(text);
@@ -156,7 +199,7 @@ function createQueryService({ ownerId = 7, paymentStatus = 'PENDING', bookingSta
         return { rows: [{ bookingId: 41, userId: ownerId, bookingStatus }] };
       }
       if (text.includes('FROM public.payments') && text.includes('FOR UPDATE')) {
-        return { rows: [payment(lockedStatus)] };
+        return { rows: [{ ...payment(lockedStatus), transactionReference }] };
       }
       if (text.includes('UPDATE public.payments')) {
         return { rows: [payment('SUCCESS')] };
@@ -172,7 +215,7 @@ function createQueryService({ ownerId = 7, paymentStatus = 'PENDING', bookingSta
     },
     withTransaction: async (operation) => operation(client),
   };
-  return { service: new PaymentsService(database, {}, configService()), statements };
+  return { service: new PaymentsService(database, {}, config), statements };
 }
 
 async function withQueryResponse(response, operation) {
@@ -224,6 +267,22 @@ test('successful VNPay IPN locks booking before payment and confirms once', asyn
   assert.doesNotMatch(context.statements.find((sql) => sql.includes('UPDATE public.bookings')), /payment_method/);
 });
 
+test('new TEST merchant IPN uses its separate credentials and confirms the matching TEST reference', async () => {
+  const context = createIpnService('PENDING', configService());
+  const result = await context.service.handleVnpayIpn(signedCallback({ vnp_TxnRef: 'VNPT-TEST-1' }));
+  assert.deepEqual(result, { RspCode: '00', Message: 'Confirm Success' });
+  assert.equal(context.statements.filter((sql) => sql.includes('UPDATE public.payments')).length, 1);
+  assert.equal(context.statements.filter((sql) => sql.includes('UPDATE public.bookings')).length, 1);
+});
+
+test('new TEST merchant return redirects to status only and does not mutate payment state', async () => {
+  const service = new PaymentsService({}, {
+    findByTransactionReference: async (reference) => ({ id: 91, bookingId: 41, amount: 100000, paymentMethod: 'VNPAY', transactionReference: reference }),
+  }, configService());
+  const redirect = await service.getVnpayReturnRedirect(signedCallback({ vnp_TxnRef: 'VNPT-TEST-1' }));
+  assert.equal(redirect, 'http://localhost:5173/payment/41?vnpay=pending-confirmation');
+});
+
 test('duplicate successful VNPay IPN is idempotent', async () => {
   const context = createIpnService('SUCCESS');
   const result = await context.service.handleVnpayIpn(signedCallback());
@@ -266,6 +325,23 @@ test('valid QueryDR confirms payment and booking in one transaction', async () =
   assert.equal(result.bookingStatus, 'CONFIRMED');
   assert.equal(context.statements.filter((sql) => sql.includes('UPDATE public.payments')).length, 1);
   assert.equal(context.statements.filter((sql) => sql.includes('UPDATE public.bookings')).length, 1);
+});
+
+test('new TEST merchant without a verified QueryDR endpoint rejects reconciliation without network calls', async () => {
+  const reference = 'VNPT-TEST-NO-QUERY';
+  const context = createQueryService({ transactionReference: reference, config: configService() });
+  const originalFetch = global.fetch;
+  let called = false;
+  global.fetch = async () => { called = true; throw new Error('Unexpected network call'); };
+  try {
+    await assert.rejects(
+      context.service.reconcileVnpayPayment(7, 91, '127.0.0.1'),
+      /QueryDR is not configured/,
+    );
+  } finally {
+    global.fetch = originalFetch;
+  }
+  assert.equal(called, false);
 });
 
 test('QueryDR rejects an invalid response signature without database updates', async () => {
