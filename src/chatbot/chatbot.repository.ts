@@ -24,6 +24,13 @@ export class ChatbotRepository {
     private readonly databaseService: DatabaseService,
   ) {}
 
+  async getActiveDestinationNames(): Promise<string[]> {
+    const result = await this.databaseService.query<{ name: string }>(
+      `SELECT name FROM public.destinations WHERE status = 'ACTIVE' ORDER BY name`,
+    );
+    return result.rows.map(row => row.name);
+  }
+
   async findSessionByIdForUser(
     sessionId: number,
     userId: number,
