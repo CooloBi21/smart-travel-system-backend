@@ -11,6 +11,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../database/database.service';
+import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import {
   PaymentRecord,
   PaymentsRepository,
@@ -53,6 +54,7 @@ export class PaymentsService {
     private readonly databaseService: DatabaseService,
     private readonly paymentsRepository: PaymentsRepository,
     private readonly configService?: ConfigService,
+    private readonly emailNotificationsService?: EmailNotificationsService,
   ) {}
 
   private getVnpayConfig() {
@@ -463,6 +465,8 @@ export class PaymentsService {
         );
       }
 
+      await this.emailNotificationsService?.enqueueBookingConfirmation(client, booking.id);
+
       return { RspCode: '00', Message: 'Confirm Success' };
     });
     this.logger.log(
@@ -644,6 +648,7 @@ export class PaymentsService {
         [booking.bookingId],
       );
       if (!updated.rows[0] || !bookingUpdate.rows[0]) throw new ConflictException('Reconciliation lost a concurrent update.');
+      await this.emailNotificationsService?.enqueueBookingConfirmation(client, booking.bookingId);
       return updated.rows[0];
     });
     this.logger.log(`VNPay QueryDR confirmed paymentId=${payment.id} txnRef=${payment.transactionReference}`);
@@ -840,7 +845,7 @@ export class PaymentsService {
       throw new BadRequestException('Invalid payment ID.');
     }
 
-    return this.databaseService.withTransaction(async (client) => {
+    const payment = await this.databaseService.withTransaction(async (client) => {
       const bookingResult = await client.query<BookingPaymentContext>(
         `
           SELECT
@@ -990,6 +995,8 @@ export class PaymentsService {
           );
         }
 
+        await this.emailNotificationsService?.enqueueBookingConfirmation(client, payment.bookingId);
+
         return updatedPayment;
       }
 
@@ -1024,6 +1031,7 @@ export class PaymentsService {
       if (!updatedPaymentResult.rows[0]) throw new ConflictException('Payment changed before simulation could be applied.');
       return updatedPaymentResult.rows[0] as PaymentRecord;
     });
+    return payment;
   }
 
   private generateTransactionReference(): string {

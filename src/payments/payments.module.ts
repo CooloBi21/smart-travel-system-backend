@@ -4,9 +4,10 @@ import { PaymentsController } from './payments.controller';
 import { VnpayController } from './vnpay.controller';
 import { PaymentsService } from './payments.service';
 import { PaymentsRepository } from './repositories/payments.repository';
+import { EmailNotificationsModule } from '../email-notifications/email-notifications.module';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, EmailNotificationsModule],
   controllers: [PaymentsController, VnpayController],
   providers: [
     PaymentsService,

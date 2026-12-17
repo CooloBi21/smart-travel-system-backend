@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -14,6 +15,9 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateCustomerProfileDto } from './dto/update-customer-profile.dto';
 import { AuthenticatedUser } from './interfaces/auth-user.interface';
 import { JwtPayload } from './interfaces/auth-user.interface';
+import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
+import { DatabaseService } from '../database/database.service';
+import { PoolClient } from 'pg';
 import {
   AuthUserRecord,
   UsersRepository,
@@ -27,6 +31,10 @@ export class AuthService {
     private readonly usersRepository: UsersRepository,
     private readonly jwtService: JwtService,
     private readonly platformSettingsService: PlatformSettingsService,
+    @Optional()
+    private readonly emailNotificationsService?: EmailNotificationsService,
+    @Optional()
+    private readonly databaseService?: DatabaseService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -66,11 +74,20 @@ export class AuthService {
     let user: AuthUserRecord;
 
     try {
-      user = await this.usersRepository.createCustomer({
-        email,
-        passwordHash,
-        fullName,
-        phone,
+      if (!this.databaseService) throw new Error('Registration transaction is unavailable.');
+      user = await this.databaseService.withTransaction(async (client: PoolClient) => {
+        const created = await this.usersRepository.createCustomer({
+          email,
+          passwordHash,
+          fullName,
+          phone,
+        }, client);
+        await this.emailNotificationsService?.enqueueWelcome(client, {
+          userId: created.id,
+          email: created.email,
+          fullName: created.fullName,
+        });
+        return created;
       });
     } catch (error) {
       if (this.isUniqueViolation(error)) {

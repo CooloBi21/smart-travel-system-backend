@@ -20,6 +20,8 @@ import { ChatbotModule } from './chatbot/chatbot.module';
 import { ReviewsModule } from './reviews/reviews.module';
 import { PlatformSettingsModule } from './platform-settings/platform-settings.module';
 import { FavoritesModule } from './favorites/favorites.module';
+import { EmailNotificationsModule } from './email-notifications/email-notifications.module';
+import { EmailManagementModule } from './email-notifications/email-management.module';
 
 @Module({
   imports: [
@@ -46,6 +48,8 @@ import { FavoritesModule } from './favorites/favorites.module';
     ReviewsModule,
     PlatformSettingsModule,
     FavoritesModule,
+    EmailNotificationsModule,
+    EmailManagementModule,
   ],
 })
 export class AppModule {}

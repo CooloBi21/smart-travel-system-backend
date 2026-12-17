@@ -20,8 +20,11 @@ const DEFERRED_MIGRATIONS = new Set([
 // DATA-02: only approved LOCAL test databases.
 const ALLOWED_TEST_DATABASES = new Set([
   'smart_travel_system_v2_test',
-  'smart_travel_system_v2_data02_test'
+  'smart_travel_system_v2_data02_test',
+  'smart_travel_system_v2_data03_test'
 ]);
+const DATA03_TEST_DATABASE = 'smart_travel_system_v2_data03_test';
+const CLOUD_EMAIL_OUTBOX_MIGRATION = '016_email_outbox.sql';
 const LOCAL_DEVELOPMENT_DATABASE = 'smart_travel_system_v2';
 const RESTORE_CHECK_DATABASE = 'smart_travel_system_v2_data02_restore_check';
 
@@ -38,8 +41,12 @@ const ALLOWED_LOCAL_HOSTS = new Set([
   '::1'
 ]);
 
-function getMode() {
-  const args = process.argv.slice(2);
+function getMode(argv = process.argv.slice(2)) {
+  const cloudArgs = argv.filter((arg) => arg === '--cloud');
+  const args = argv.filter((arg) => arg !== '--cloud');
+  if (cloudArgs.length > 1) {
+    throw new Error('Invalid arguments.');
+  }
 
   // Safe default: read-only migration plan.
   if (args.length === 0) {
@@ -54,9 +61,48 @@ function getMode() {
     return 'apply';
   }
 
+  if (args.length === 1 && args[0] === '--apply-email-016') {
+    if (cloudArgs.length !== 1) throw new Error('--apply-email-016 requires --cloud.');
+    return 'apply-email-016';
+  }
+
   throw new Error(
     'Invalid arguments. Use --plan or --apply.'
   );
+}
+
+function buildCloudConnectionConfig(mode, env = process.env) {
+  if (mode === 'apply') {
+    throw new Error('CLOUD APPLY is disabled; use the guarded --apply-email-016 mode only.');
+  }
+  if (mode !== 'plan' && mode !== 'apply-email-016') {
+    throw new Error('Invalid CLOUD migration mode.');
+  }
+  if (!env.STS_CLOUD_DATABASE_URL || env.MIGRATION_DATABASE_URL) {
+    throw new Error('CLOUD URL missing or conflicting migration URL configured.');
+  }
+  let url;
+  try { url = new URL(env.STS_CLOUD_DATABASE_URL); } catch { throw new Error('Invalid CLOUD URL.'); }
+  if (!['postgres:', 'postgresql:'].includes(url.protocol) ||
+      !url.hostname.toLowerCase().endsWith('.render.com') ||
+      decodeURIComponent(url.pathname.slice(1)) !== LOCAL_DEVELOPMENT_DATABASE ||
+      !url.username || !url.password) {
+    throw new Error('CLOUD target is not an approved Render database.');
+  }
+  const port = Number(url.port || 5432);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid CLOUD port.');
+  return {
+    host: url.hostname, port, database: LOCAL_DEVELOPMENT_DATABASE,
+    user: decodeURIComponent(url.username), password: decodeURIComponent(url.password),
+    ssl: { rejectUnauthorized: true, servername: url.hostname },
+    connectionTimeoutMillis: 15000,
+  };
+}
+
+function assertCloudDatabaseIdentity(identity, expectedDatabase) {
+  if (identity?.name !== expectedDatabase || identity?.tls !== true) {
+    throw new Error('CLOUD database or TLS verification failed.');
+  }
 }
 
 function buildConnectionConfig(mode) {
@@ -283,13 +329,65 @@ function buildMigrationPlan(files, applied) {
   });
 }
 
+function assertCloudEmail016Approval(plan, database, env = process.env) {
+  if (database !== LOCAL_DEVELOPMENT_DATABASE) {
+    throw new Error('CLOUD email migration target is not smart_travel_system_v2.');
+  }
+  if (env.STS_CLOUD_EMAIL016_APPROVED !== 'YES'
+      || env.STS_CLOUD_EMAIL016_CONFIRM_DATABASE !== LOCAL_DEVELOPMENT_DATABASE
+      || env.STS_CLOUD_EMAIL016_BACKUP_RESTORE_VERIFIED !== 'YES'
+      || !/^[a-f0-9]{64}$/i.test(env.STS_CLOUD_EMAIL016_BACKUP_SHA256 || '')) {
+    throw new Error('CLOUD email migration requires explicit approval and verified backup/restore evidence.');
+  }
+
+  const emailMigration = plan.find((item) => item.file === CLOUD_EMAIL_OUTBOX_MIGRATION);
+  if (!emailMigration || emailMigration.status !== 'APPLY') {
+    throw new Error('Migration 016 is not the pending CLOUD migration.');
+  }
+  for (let prefix = 1; prefix <= 13; prefix += 1) {
+    const number = String(prefix).padStart(3, '0');
+    const migration = plan.find((item) => item.file.startsWith(`${number}_`));
+    if (!migration || migration.status !== 'SKIP') {
+      throw new Error('CLOUD migration blocked: migrations 001-013 must already be applied.');
+    }
+  }
+  const paymentLifecycle = plan.find((item) => item.file === '014_payment_gateway_lifecycle.sql');
+  if (!paymentLifecycle || !['SKIP', 'DEFERRED'].includes(paymentLifecycle.status)) {
+    throw new Error('Migration 014 must remain deferred.');
+  }
+  const travelStyles = plan.find((item) => item.file === '015_travel_styles.sql');
+  if (!travelStyles || travelStyles.status !== 'SKIP') {
+    throw new Error('CLOUD migration blocked: migration 015 must already be applied.');
+  }
+  const unexpectedPrior = plan.filter((item) => item.file !== CLOUD_EMAIL_OUTBOX_MIGRATION
+    && item.file !== '014_payment_gateway_lifecycle.sql' && item.status !== 'SKIP');
+  if (unexpectedPrior.length > 0) {
+    throw new Error('CLOUD migration blocked: every earlier migration must already be applied.');
+  }
+}
+
+function assertMigrationApplyTarget(plan, database, mode, cloud = false, env = process.env) {
+  if (mode === 'apply-email-016') {
+    if (!cloud) throw new Error('Guarded migration 016 mode is CLOUD-only.');
+    assertCloudEmail016Approval(plan, database, env);
+    return;
+  }
+  const emailOutboxPending = plan.some((item) =>
+    item.file === '016_email_outbox.sql' && item.status === 'APPLY');
+  if (mode === 'apply' && emailOutboxPending && database !== DATA03_TEST_DATABASE) {
+    throw new Error('Migration 016 may only be applied to smart_travel_system_v2_data03_test.');
+  }
+}
+
 async function main() {
   let client;
   let lockAcquired = false;
 
   try {
-    const mode = getMode();
-    const config = buildConnectionConfig(mode);
+    const argv = process.argv.slice(2);
+    const mode = getMode(argv);
+    const cloud = argv.includes('--cloud');
+    const config = cloud ? buildCloudConnectionConfig(mode) : buildConnectionConfig(mode);
 
     client = new Client(config);
 
@@ -301,7 +399,15 @@ async function main() {
     console.log(`Mode: ${mode.toUpperCase()}`);
 
     // Verify actual target before any schema writes.
-    await verifyDatabase(client, config.database, mode);
+    if (cloud) {
+      if (client.connection.stream.authorized !== true) throw new Error('CLOUD TLS verification failed.');
+      const result = await client.query(`SELECT current_database() AS name,
+        COALESCE((SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()), FALSE) AS tls`);
+      assertCloudDatabaseIdentity(result.rows[0], config.database);
+      console.log('CLOUD database and TLS verified.');
+    } else {
+      await verifyDatabase(client, config.database, mode);
+    }
 
     await client.query(
       `SELECT pg_advisory_lock(hashtext($1))`,
@@ -315,6 +421,7 @@ async function main() {
 
     // Validate all existing checksums before applying SQL.
     const plan = buildMigrationPlan(files, applied);
+    assertMigrationApplyTarget(plan, config.database, mode, cloud);
 
     console.log('\n=== MIGRATION PLAN ===');
 
@@ -349,11 +456,36 @@ async function main() {
       return;
     }
 
-    if (pending.some((item) => item.file !== '015_travel_styles.sql')) {
+    const cloudEmailApply = cloud && mode === 'apply-email-016';
+    if (cloudEmailApply) {
+      if (pending.length !== 1 || pending[0].file !== CLOUD_EMAIL_OUTBOX_MIGRATION) {
+        throw new Error('CLOUD migration blocked: plan must contain only migration 016.');
+      }
+      const prerequisites = await client.query(`
+        SELECT to_regclass('public.users') IS NOT NULL AS users,
+               to_regclass('public.bookings') IS NOT NULL AS bookings,
+               to_regclass('public.email_outbox') IS NOT NULL AS email_outbox
+      `);
+      const schema = prerequisites.rows[0];
+      if (!schema.users || !schema.bookings || schema.email_outbox) {
+        throw new Error('CLOUD migration 016 schema preconditions failed.');
+      }
+    }
+
+    const data03Migrations = new Set([
+      '001_identity_and_companies.sql', '002_travel_core.sql', '003_booking_review_core.sql',
+      '004_personalization_recommendation.sql', '005_data_freshness_ingestion.sql',
+      '006_payment_core.sql', '007_chatbot.sql', '008_platform_settings.sql',
+      '009_tour_services.sql', '010_vnpay_payment_method.sql', '011_tour_embedding_cache.sql',
+      '012_tour_source_provenance.sql', '013_booking_snapshot.sql', '015_travel_styles.sql',
+      '016_email_outbox.sql'
+    ]);
+    const data03Target = !cloud && config.database === 'smart_travel_system_v2_data03_test';
+    if (!cloudEmailApply && pending.some((item) => data03Target ? !data03Migrations.has(item.file) : item.file !== '015_travel_styles.sql')) {
       throw new Error('Migration blocked: DATA-02 APPLY permits only migration 015.');
     }
 
-    await ensureMigrationTable(client);
+    if (!cloudEmailApply) await ensureMigrationTable(client);
 
     let appliedCount = 0;
 
@@ -364,6 +496,19 @@ async function main() {
 
       try {
         await client.query(item.sql);
+
+        if (cloudEmailApply) {
+          const schema = (await client.query(`
+            SELECT to_regclass('public.email_outbox') IS NOT NULL AS table_present,
+                   to_regclass('public.idx_email_outbox_ready') IS NOT NULL AS ready_index,
+                   to_regclass('public.idx_email_outbox_expired_lease') IS NOT NULL AS lease_index,
+                   to_regclass('public.idx_email_outbox_admin_status_created') IS NOT NULL AS admin_index,
+                   to_regclass('public.idx_email_outbox_booking') IS NOT NULL AS booking_index
+          `)).rows[0];
+          if (Object.values(schema).some((value) => value !== true)) {
+            throw new Error('Migration 016 postcondition failed.');
+          }
+        }
 
         await client.query(
           `
@@ -398,7 +543,11 @@ async function main() {
 
   } catch (err) {
     console.error('\nMIGRATION FAILED');
-    console.error(err.message);
+    if (process.argv.slice(2).includes('--cloud') && !/^(CLOUD|Invalid CLOUD|Applied migration|Migration \"|Duplicate migration|No migration|Migration directory)/.test(err.message)) {
+      console.error('CLOUD connection or query failed; check configuration and TLS locally.');
+    } else {
+      console.error(err.message);
+    }
     process.exitCode = 1;
 
   } finally {
@@ -419,4 +568,12 @@ async function main() {
   }
 }
 
-main();
+if (require.main === module) void main();
+
+module.exports = {
+  assertCloudDatabaseIdentity,
+  assertCloudEmail016Approval,
+  assertMigrationApplyTarget,
+  buildCloudConnectionConfig,
+  getMode,
+};

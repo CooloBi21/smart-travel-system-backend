@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { PoolClient } from 'pg';
 import { DatabaseService } from '../../database/database.service';
 import { RoleCode } from '../interfaces/auth-user.interface';
 
@@ -134,8 +135,10 @@ export class UsersRepository {
 
   async createCustomer(
     input: CreateCustomerInput,
+    client?: PoolClient,
   ): Promise<AuthUserRecord> {
-    const result = await this.databaseService.query<{
+    const query = client ? client.query.bind(client) : this.databaseService.query.bind(this.databaseService);
+    const result = await query<{
       id: number;
       email: string;
       password_hash: string;

@@ -7,10 +7,12 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { UsersRepository } from './repositories/users.repository';
 import { JwtStrategy } from './strategies/jwt.strategy';
+import { EmailNotificationsModule } from '../email-notifications/email-notifications.module';
 
 @Module({
   imports: [
     PlatformSettingsModule,
+    EmailNotificationsModule,
     PassportModule.register({
       defaultStrategy: 'jwt',
     }),
