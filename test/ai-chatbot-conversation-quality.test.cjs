@@ -226,3 +226,41 @@ test('CONV-18: latest explicit destination and duration remain eligible after a 
   assert.equal(result.appliedFilters.durationMax, 1);
   assert.ok(result.recommendations.some(item => item.destinationName === 'Đà Lạt' && item.durationDays === 1));
 });
+
+test('CONV-19: an unknown destination in a direct tour request blocks stale destination results', async () => {
+  const context = setup({
+    candidates: [makeTour(19, 'Đà Nẵng', 2)],
+    destinations: ['Đà Nẵng', 'Đà Lạt', 'Vũng Tàu'],
+  });
+  const first = await context.service.generateResponse(9, 'Tìm tour Đà Nẵng 2 ngày dưới 3 triệu');
+  assert.deepEqual(ids(first), [19]);
+
+  const next = await context.service.generateResponse(9, 'Cho tôi tour Hồ Chí Minh', first.sessionId);
+  assert.equal(next.appliedFilters.destinationRequested, true);
+  assert.deepEqual(next.appliedFilters.destinationNames, []);
+  assert.deepEqual(ids(next), []);
+  assert.match(next.message, /chưa tìm thấy/i);
+});
+
+test('CONV-20: latest budget and duration replace earlier constraints', async () => {
+  const oneDay = makeTour(20, 'Đà Lạt', 1);
+  const twoDays = makeTour(21, 'Đà Lạt', 2);
+  const context = setup({
+    candidates: [oneDay, twoDays],
+    departures: [
+      { id: 201, tourId: 20, departureDate: new Date('2099-06-15T03:00:00Z'), pricePerPerson: 900_000, capacity: 10, reservedSlots: 0 },
+      { id: 211, tourId: 21, departureDate: new Date('2099-06-16T03:00:00Z'), pricePerPerson: 1_200_000, capacity: 10, reservedSlots: 0 },
+    ],
+  });
+  const first = await context.service.generateResponse(9, 'Tìm tour Đà Lạt 2 ngày dưới 2 triệu');
+  assert.deepEqual(ids(first), [21]);
+
+  const shorter = await context.service.generateResponse(9, 'Tôi muốn tour 1 ngày', first.sessionId);
+  assert.equal(shorter.appliedFilters.durationMin, 1);
+  assert.equal(shorter.appliedFilters.durationMax, 1);
+  assert.deepEqual(ids(shorter), [20]);
+
+  const cheaper = await context.service.generateResponse(9, 'Đổi ngân sách dưới 800 nghìn', first.sessionId);
+  assert.equal(cheaper.appliedFilters.budgetMax, 800_000);
+  assert.deepEqual(ids(cheaper), []);
+});

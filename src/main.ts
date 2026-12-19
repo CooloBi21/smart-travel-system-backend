@@ -28,7 +28,11 @@ async function bootstrap(): Promise<void> {
 
   const port = Number(process.env.PORT ?? 5000);
 
-  await app.listen(port);
+  if (process.env.NODE_ENV === 'test') {
+    await app.listen(port, '127.0.0.1');
+  } else {
+    await app.listen(port);
+  }
 
   console.log(
     `Smart Travel System NestJS API running at http://localhost:${port}/api`,

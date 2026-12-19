@@ -1140,7 +1140,20 @@ export class ChatbotService {
       /\btoi muon di\s+(.{2,80}?)(?:\s+(?:nhe|giup minh))?$/,
     ];
     const match = patterns.map(pattern => normalized.match(pattern)).find(Boolean);
-    return Boolean(match?.[1] && !/\d|\b(ngay|trieu|nghin|ngan sach|moi nguoi|khach|nguoi)\b/.test(match[1]));
+    if (match?.[1] && !/\d|\b(ngay|trieu|nghin|ngan sach|moi nguoi|khach|nguoi)\b/.test(match[1])) {
+      return true;
+    }
+
+    const requestMatch = normalized.match(/\b(?:cho toi|tim|goi y)\s+tour\s+(.{2,80})/);
+    if (!requestMatch) return false;
+
+    const destinationCandidate = requestMatch[1]
+      .replace(/\b(?:voi ngan sach|ngan sach|duoi|tren|trong|toi da|khong qua|ngay)\b.*$/, '')
+      .replace(/\s+\d.*$/, '')
+      .trim();
+
+    return destinationCandidate.length >= 2 &&
+      !/\d|\b(nghi duong|thu gian|bien|van hoa|am thuc|gia dinh|phieu luu|tour khac|lua chon khac)\b/.test(destinationCandidate);
   }
 
   private extractPreviouslyShownTourIds(
