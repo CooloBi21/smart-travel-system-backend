@@ -139,6 +139,10 @@ export class AuthService {
       );
     }
 
+    if (dto.portal && dto.portal !== user.roleCode) {
+      throw new ForbiddenException('Tài khoản không thuộc Portal đã chọn.');
+    }
+
     const accessToken = await this.createAccessToken(user);
 
     if (user.roleCode === 'CUSTOMER') {

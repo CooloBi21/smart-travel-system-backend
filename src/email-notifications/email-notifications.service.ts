@@ -1,7 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PoolClient } from 'pg';
-import { bookingConfirmationTemplate, BookingConfirmationData, welcomeEmailTemplate } from './email-templates';
+import { bookingConfirmationTemplate, BookingConfirmationData, welcomeEmailTemplate, escapeHtml } from './email-templates';
 import { EmailOutboxRepository, OutboxPayload } from './email-outbox.repository';
 
 interface WelcomeEmailInput {
@@ -69,10 +69,30 @@ export class EmailNotificationsService {
     });
   }
 
+  async enqueuePartnerMessage(client: PoolClient, input: {
+    eventKey: string; eventType: 'PARTNER_APPROVED'|'PARTNER_NEED_INFO'|'PARTNER_REJECTED'|'PARTNER_CONTACT';
+    recipient: string; companyName: string; subject: string; message: string; activationToken?: string;
+  }) {
+    if (!this.captureEnabled()) throw new ServiceUnavailableException('Email chưa được cấu hình; chưa lưu quyết định.');
+    const host = this.config.get<string>('DB_HOST')?.trim().toLowerCase();
+    const localTest = this.config.get<string>('DB_TARGET_NAME') === 'smart_travel_system_v2_data03_test'
+      && ['localhost','127.0.0.1','::1'].includes(host ?? '');
+    if (!localTest && (this.isTestMode() || this.config.get<string>('EMAIL_PROVIDER')?.trim().toLowerCase() !== 'resend'))
+      throw new ServiceUnavailableException('Email đối tác phải gửi đến người nhận thực tế; chế độ TEST không được dùng ngoài LOCAL TEST.');
+    const url = input.activationToken ? new URL('/partner-activate',this.getWebsiteUrl()) : null;
+    if (url && !localTest && url.protocol !== 'https:') throw new ServiceUnavailableException('FRONTEND_URL phải là HTTPS.');
+    if (url) url.hash = 'token='+input.activationToken;
+    const text = 'Kính gửi '+input.companyName+',\n\n'+input.message+(url?'\n\nKích hoạt tài khoản: '+url.toString():'')+'\n\nTrân trọng, Smart Travel System';
+    const html = '<h2>Smart Travel System</h2><p>Kính gửi '+escapeHtml(input.companyName)+',</p><p>'+escapeHtml(input.message).replace(/\n/g,'<br>')+'</p>'
+      +(url?'<p><a href="'+escapeHtml(url.toString())+'">Kích hoạt tài khoản đối tác</a></p>':'')+'<p>Trân trọng, Smart Travel System</p>';
+    await this.enqueue(client,{eventKey:input.eventKey,eventType:input.eventType,userId:null,actualRecipient:input.recipient,
+      template:{kind:'partner-message',subject:input.subject,text,html}});
+  }
+
   private async enqueue(client: PoolClient, input: {
     eventKey: string;
     eventType: string;
-    userId: number;
+    userId: number | null;
     bookingId?: number;
     template: ReturnType<typeof welcomeEmailTemplate>;
     actualRecipient: string;

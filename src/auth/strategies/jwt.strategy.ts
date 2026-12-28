@@ -40,7 +40,7 @@ export class JwtStrategy extends PassportStrategy(
     const user =
       await this.usersRepository.findById(payload.sub);
 
-    if (!user || !user.isActive) {
+    if (!user || !user.isActive || payload.roleCode !== user.roleCode) {
       throw new UnauthorizedException(
         'Token không còn hợp lệ.',
       );

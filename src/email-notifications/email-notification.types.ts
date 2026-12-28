@@ -1,4 +1,4 @@
-export type EmailKind = 'welcome' | 'booking-confirmation';
+export type EmailKind = 'welcome' | 'booking-confirmation' | 'partner-message';
 
 export interface EmailMessage {
   kind: EmailKind;

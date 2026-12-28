@@ -5,7 +5,7 @@ import { DatabaseService } from '../database/database.service';
 export type OutboxStatus = 'PENDING' | 'PROCESSING' | 'RETRY_WAIT' | 'ACCEPTED' | 'BLOCKED' | 'FAILED' | 'UNKNOWN';
 
 export interface OutboxPayload {
-  kind: 'welcome' | 'booking-confirmation';
+  kind: 'welcome' | 'booking-confirmation' | 'partner-message';
   idempotencyKey: string;
   to: string;
   fromName: string;
@@ -38,7 +38,7 @@ export class EmailOutboxRepository {
   async enqueue(client: PoolClient, input: {
     eventKey: string;
     eventType: string;
-    userId: number;
+    userId: number | null;
     bookingId?: number | null;
     recipient: string;
     subject: string;

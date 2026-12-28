@@ -28,6 +28,9 @@ const ALLOWED_TEST_DATABASES = new Set([
 const DATA03_TEST_DATABASE = 'smart_travel_system_v2_data03_test';
 const CLOUD_EMAIL_OUTBOX_MIGRATION = '016_email_outbox.sql';
 const NOTIFICATIONS_MIGRATION = '017_in_app_notifications.sql';
+const PARTNER_MIGRATION = '018_partner_onboarding.sql';
+const PARTNER_ACCOUNT_MIGRATION = '019_partner_account_link.sql';
+const PARTNER_FEEDBACK_MIGRATION = '020_partner_feedback_notifications.sql';
 const LOCAL_DEVELOPMENT_DATABASE = 'smart_travel_system_v2';
 const RESTORE_CHECK_DATABASE = 'smart_travel_system_v2_data02_restore_check';
 
@@ -375,6 +378,21 @@ function assertCloudEmail016Approval(plan, database, env = process.env) {
 }
 
 function assertMigrationApplyTarget(plan, database, mode, cloud = false, env = process.env) {
+  if (mode !== 'plan' && plan.some(item=>item.file===PARTNER_FEEDBACK_MIGRATION && item.status==='APPLY')) {
+    if (cloud || database !== DATA03_TEST_DATABASE || mode !== 'apply' || plan.filter(item=>item.status==='APPLY').length!==1 || ![NOTIFICATIONS_MIGRATION,PARTNER_MIGRATION,PARTNER_ACCOUNT_MIGRATION].every(file=>plan.some(item=>item.file===file && item.status==='SKIP'))) {
+      throw new Error('Migration 020 requires LOCAL TEST, 017–019 applied; Cloud rollout is intentionally not enabled.');
+    }
+  }
+  if (mode !== 'plan' && plan.some(item=>item.file===PARTNER_ACCOUNT_MIGRATION && item.status==='APPLY')) {
+    if (cloud || database !== DATA03_TEST_DATABASE || mode !== 'apply' || plan.filter(item=>item.status==='APPLY').length!==1 || ![NOTIFICATIONS_MIGRATION,PARTNER_MIGRATION].every(file=>plan.some(item=>item.file===file && item.status==='SKIP'))) {
+      throw new Error('Migration 019 requires LOCAL TEST, 017 and 018 applied; Cloud rollout is intentionally not enabled.');
+    }
+  }
+  if (mode !== 'plan' && plan.some(item=>item.file===PARTNER_MIGRATION && item.status==='APPLY')) {
+    if (cloud || database !== DATA03_TEST_DATABASE || mode !== 'apply' || plan.filter(item=>item.status==='APPLY').length!==1 || !plan.some(item=>item.file===NOTIFICATIONS_MIGRATION && item.status==='SKIP')) {
+      throw new Error('Migration 018 requires LOCAL TEST and migration 017 applied; Cloud rollout is intentionally not enabled.');
+    }
+  }
   if (mode === 'apply-notifications-017') {
     if (!cloud) throw new Error('Guarded migration 017 mode is CLOUD-only.');
     assertCloudNotifications017Approval(plan, database, env);
@@ -573,13 +591,13 @@ async function main() {
     const plan = buildMigrationPlan(files, applied);
     assertMigrationApplyTarget(plan, config.database, mode, cloud);
 
-    if (!cloud && mode !== 'plan' && plan.some((item) => item.file === NOTIFICATIONS_MIGRATION && item.status === 'APPLY')) {
+    if (!cloud && mode !== 'plan' && plan.some((item) => [NOTIFICATIONS_MIGRATION,PARTNER_MIGRATION,PARTNER_ACCOUNT_MIGRATION,PARTNER_FEEDBACK_MIGRATION].includes(item.file) && item.status === 'APPLY')) {
       const target = (await client.query(`SELECT current_database() AS name,
         host(inet_server_addr()) AS server,host(inet_client_addr()) AS client,
         inet_server_port() AS port`)).rows[0];
       if (cloud || target.name !== DATA03_TEST_DATABASE || target.port !== 5432 ||
           !['127.0.0.1','::1'].includes(target.server) || !['127.0.0.1','::1'].includes(target.client)) {
-        throw new Error('Migration 017 actual connection must be LOCAL TEST on loopback port 5432.');
+        throw new Error('Migration 017/018/019/020 actual connection must be LOCAL TEST on loopback port 5432.');
       }
     }
 
@@ -640,7 +658,7 @@ async function main() {
       '006_payment_core.sql', '007_chatbot.sql', '008_platform_settings.sql',
       '009_tour_services.sql', '010_vnpay_payment_method.sql', '011_tour_embedding_cache.sql',
       '012_tour_source_provenance.sql', '013_booking_snapshot.sql', '015_travel_styles.sql',
-      '016_email_outbox.sql', '017_in_app_notifications.sql'
+      '016_email_outbox.sql', '017_in_app_notifications.sql', '018_partner_onboarding.sql', '019_partner_account_link.sql', '020_partner_feedback_notifications.sql'
     ]);
     const data03Target = !cloud && config.database === 'smart_travel_system_v2_data03_test';
     if (!cloudEmailApply && !cloudNotificationsApply && pending.some((item) => data03Target ? !data03Migrations.has(item.file) : item.file !== '015_travel_styles.sql')) {
