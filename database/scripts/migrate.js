@@ -1,5 +1,7 @@
 
-require('dotenv').config({ quiet: true });
+if (process.env.STS_MIGRATION_NO_DOTENV !== 'true') {
+  require('dotenv').config({ quiet: true });
+}
 
 const fs = require('fs');
 const path = require('path');
@@ -25,6 +27,7 @@ const ALLOWED_TEST_DATABASES = new Set([
 ]);
 const DATA03_TEST_DATABASE = 'smart_travel_system_v2_data03_test';
 const CLOUD_EMAIL_OUTBOX_MIGRATION = '016_email_outbox.sql';
+const NOTIFICATIONS_MIGRATION = '017_in_app_notifications.sql';
 const LOCAL_DEVELOPMENT_DATABASE = 'smart_travel_system_v2';
 const RESTORE_CHECK_DATABASE = 'smart_travel_system_v2_data02_restore_check';
 
@@ -66,6 +69,11 @@ function getMode(argv = process.argv.slice(2)) {
     return 'apply-email-016';
   }
 
+  if (args.length === 1 && args[0] === '--apply-notifications-017') {
+    if (cloudArgs.length !== 1) throw new Error('--apply-notifications-017 requires --cloud.');
+    return 'apply-notifications-017';
+  }
+
   throw new Error(
     'Invalid arguments. Use --plan or --apply.'
   );
@@ -73,9 +81,9 @@ function getMode(argv = process.argv.slice(2)) {
 
 function buildCloudConnectionConfig(mode, env = process.env) {
   if (mode === 'apply') {
-    throw new Error('CLOUD APPLY is disabled; use the guarded --apply-email-016 mode only.');
+    throw new Error('CLOUD APPLY is disabled; use a dedicated guarded migration mode.');
   }
-  if (mode !== 'plan' && mode !== 'apply-email-016') {
+  if (!['plan', 'apply-email-016', 'apply-notifications-017'].includes(mode)) {
     throw new Error('Invalid CLOUD migration mode.');
   }
   if (!env.STS_CLOUD_DATABASE_URL || env.MIGRATION_DATABASE_URL) {
@@ -367,6 +375,20 @@ function assertCloudEmail016Approval(plan, database, env = process.env) {
 }
 
 function assertMigrationApplyTarget(plan, database, mode, cloud = false, env = process.env) {
+  if (mode === 'apply-notifications-017') {
+    if (!cloud) throw new Error('Guarded migration 017 mode is CLOUD-only.');
+    assertCloudNotifications017Approval(plan, database, env);
+    return;
+  }
+  if (plan.some((item) => item.file === '017_in_app_notifications.sql' && item.status === 'APPLY') && mode !== 'plan') {
+    if (cloud || database !== DATA03_TEST_DATABASE) {
+      throw new Error('Migration 017 is restricted to LOCAL smart_travel_system_v2_data03_test.');
+    }
+    if (plan.some((item) => item.status === 'APPLY' && item.file !== '017_in_app_notifications.sql') ||
+        !plan.some((item) => item.file === CLOUD_EMAIL_OUTBOX_MIGRATION && item.status === 'SKIP')) {
+      throw new Error('Migration 017 requires applied prerequisites and must be the only pending migration.');
+    }
+  }
   if (mode === 'apply-email-016') {
     if (!cloud) throw new Error('Guarded migration 016 mode is CLOUD-only.');
     assertCloudEmail016Approval(plan, database, env);
@@ -379,6 +401,129 @@ function assertMigrationApplyTarget(plan, database, mode, cloud = false, env = p
   }
 }
 
+function assertCloudNotifications017Approval(plan, database, env = process.env) {
+  if (database !== LOCAL_DEVELOPMENT_DATABASE || env.STS_CLOUD_NOTIFICATIONS017_APPROVED !== 'YES' ||
+      env.STS_CLOUD_NOTIFICATIONS017_CONFIRM_DATABASE !== LOCAL_DEVELOPMENT_DATABASE ||
+      env.STS_CLOUD_NOTIFICATIONS017_WRITERS_PAUSED !== 'YES' ||
+      env.STS_CLOUD_NOTIFICATIONS017_BACKUP_RESTORE_VERIFIED !== 'YES' ||
+      !/^[a-f0-9]{64}$/i.test(env.STS_CLOUD_NOTIFICATIONS017_BACKUP_SHA256 || '')) {
+    throw new Error('CLOUD notifications migration requires approval, paused writers and actual verified backup/restore evidence.');
+  }
+  for (let prefix = 1; prefix <= 16; prefix++) {
+    const number = String(prefix).padStart(3, '0');
+    const items = plan.filter((item) => item.file.startsWith(`${number}_`));
+    if (items.length !== 1 || (prefix === 14 ? !['DEFERRED', 'SKIP'].includes(items[0].status) : items[0].status !== 'SKIP')) {
+      throw new Error('CLOUD notifications migration requires verified 001-013, 015 and 016; 014 stays deferred if unapplied.');
+    }
+  }
+  const pending = plan.filter((item) => item.status === 'APPLY');
+  if (pending.length !== 1 || pending[0].file !== NOTIFICATIONS_MIGRATION) {
+    throw new Error('CLOUD notifications migration must be the only pending migration (017).');
+  }
+}
+
+function verifyNotificationsBackup(env = process.env) {
+  const file = env.STS_CLOUD_NOTIFICATIONS017_BACKUP_FILE;
+  const proofFile = env.STS_CLOUD_NOTIFICATIONS017_RESTORE_REPORT;
+  if (!file || !proofFile || !path.isAbsolute(file) || !path.isAbsolute(proofFile)) {
+    throw new Error('CLOUD notifications migration requires absolute backup and restore report paths.');
+  }
+  for (const candidate of [file, proofFile]) {
+    for (const repository of [path.resolve(__dirname, '../..'), path.resolve(__dirname, '../../../sts-frontend')]) {
+      const relative = path.relative(repository, fs.realpathSync(candidate));
+      if (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative)) {
+        throw new Error('CLOUD backup and recovery evidence must be outside both Git repositories.');
+      }
+    }
+  }
+  const bytes = fs.readFileSync(file);
+  const hash = crypto.createHash('sha256').update(bytes).digest('hex');
+  const report = JSON.parse(fs.readFileSync(proofFile, 'utf8').replace(/^\uFEFF/, ''));
+  const age = Date.now() - Date.parse(report.backupCreatedAt);
+  const restoreTime = Date.parse(report.restoreVerifiedAt);
+  if (bytes.subarray(0, 5).toString() !== 'PGDMP' || hash !== (env.STS_CLOUD_NOTIFICATIONS017_BACKUP_SHA256 || '').toLowerCase() ||
+      report.status !== 'PASS_RESTORE_VERIFICATION' || report.sourceDatabase !== LOCAL_DEVELOPMENT_DATABASE ||
+      report.sourceHost !== new URL(env.STS_CLOUD_DATABASE_URL).hostname || report.sha256?.toLowerCase() !== hash ||
+      report.backupBytes !== bytes.length || !Number.isFinite(age) || age < 0 || age > 24 * 60 * 60 * 1000 ||
+      !Number.isFinite(restoreTime) || restoreTime < Date.parse(report.backupCreatedAt) || restoreTime > Date.now() ||
+      report.pgDumpExit !== 0 || report.pgRestoreExit !== 0 || report.ledgerMatched !== true ||
+      report.schemaMatched !== true || report.dataMatched !== true || report.notificationsAbsent !== true ||
+      !/^sts_notifications017_restore_[a-z0-9_]+$/.test(report.restoreDatabase || '') ||
+      !['127.0.0.1', '::1'].includes(report.restoreServerAddress) || !/^18\./.test(report.restoreServerVersion || '')) {
+    throw new Error('CLOUD notifications backup/restore proof failed, mismatched, or older than 24 hours.');
+  }
+  return hash;
+}
+
+const quoteIdentifier = (value) => '"' + value.replaceAll('"', '""') + '"';
+
+async function captureNotificationsBusinessData(client, names) {
+  const result = {};
+  for (const name of names) {
+    result[name] = (await client.query(`SELECT count(*)::text AS count,
+      md5(COALESCE(string_agg(row_to_json(x)::text,',' ORDER BY row_to_json(x)::text COLLATE "C"),'')) AS digest
+      FROM public.${quoteIdentifier(name)} x`)).rows[0];
+  }
+  return result;
+}
+
+async function prepareCloudNotifications017(client) {
+  await client.query("SET LOCAL lock_timeout='8s'; SET LOCAL statement_timeout='120s'; SET LOCAL TIME ZONE 'UTC'; SET LOCAL DateStyle='ISO, YMD'");
+  const schema = (await client.query(`SELECT to_regclass('public.notifications') IS NULL AS absent,
+    to_regprocedure('public.sts_notify_customer(integer,text,text,text,text,text)') IS NULL AS helper_absent,
+    to_regprocedure('public.sts_notification_event()') IS NULL AS trigger_function_absent`)).rows[0];
+  if (!Object.values(schema).every(Boolean)) throw new Error('CLOUD notifications schema conflicts with pending migration 017.');
+  const names = (await client.query("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename<>'schema_migrations' ORDER BY tablename COLLATE \"C\"")).rows.map((r) => r.tablename);
+  for (const name of ['users', 'roles', 'favorites', 'behavior_logs', 'bookings', 'payments', 'tours', 'companies', 'tour_departures', 'email_outbox']) {
+    if (!names.includes(name)) throw new Error('CLOUD notifications migration schema prerequisite missing.');
+  }
+  await client.query(`LOCK TABLE ${names.map((name) => `public.${quoteIdentifier(name)}`).join(',')} IN SHARE ROW EXCLUSIVE MODE`);
+  const tables = await captureNotificationsBusinessData(client, names);
+  const sequences = (await client.query("SELECT sequencename,last_value FROM pg_sequences WHERE schemaname='public' ORDER BY sequencename")).rows;
+  const expected = (await client.query(`SELECT (
+    (SELECT count(*) FROM bookings b JOIN tour_departures d ON d.id=b.tour_departure_id JOIN tours t ON t.id=d.tour_id
+      JOIN users u ON u.id=b.user_id JOIN roles r ON r.id=u.role_id AND r.code='CUSTOMER'
+      CROSS JOIN LATERAL (VALUES(b.created_at),(b.confirmed_at),(b.cancelled_at),(b.completed_at)) e(at) WHERE e.at IS NOT NULL AND e.at<=now()) +
+    (SELECT count(*) FROM payments p JOIN bookings b ON b.id=p.booking_id JOIN users u ON u.id=b.user_id
+      JOIN roles r ON r.id=u.role_id AND r.code='CUSTOMER' WHERE p.status='SUCCESS' AND p.paid_at IS NOT NULL AND p.paid_at<=now()) +
+    (SELECT count(*) FROM behavior_logs l JOIN tours t ON t.id=l.tour_id JOIN users u ON u.id=l.user_id
+      JOIN roles r ON r.id=u.role_id AND r.code='CUSTOMER' WHERE l.action_type IN ('FAVORITE','UNFAVORITE') AND l.created_at<=now()) +
+    (SELECT count(*) FROM favorites f JOIN tours t ON t.id=f.tour_id JOIN users u ON u.id=f.user_id
+      JOIN roles r ON r.id=u.role_id AND r.code='CUSTOMER' WHERE f.created_at<=now() AND NOT EXISTS(
+        SELECT 1 FROM behavior_logs l WHERE l.user_id=f.user_id AND l.tour_id=f.tour_id AND l.action_type='FAVORITE'
+        AND l.created_at>=f.created_at AND l.created_at<=now()))
+    )::text AS count`)).rows[0].count;
+  return { names, tables, sequences, expected };
+}
+
+async function verifyCloudNotifications017(client, before) {
+  const tables = await captureNotificationsBusinessData(client, before.names);
+  const sequences = (await client.query("SELECT sequencename,last_value FROM pg_sequences WHERE schemaname='public' AND sequencename<>'notifications_id_seq' ORDER BY sequencename")).rows;
+  if (JSON.stringify(tables) !== JSON.stringify(before.tables) || JSON.stringify(sequences) !== JSON.stringify(before.sequences)) {
+    throw new Error('CLOUD notifications migration changed preexisting business data or sequence states.');
+  }
+  const schema = (await client.query(`SELECT
+    to_regclass('public.notifications') IS NOT NULL AS table_present,
+    to_regclass('public.idx_notifications_user_history') IS NOT NULL AS history_index,
+    to_regclass('public.idx_notifications_user_unread') IS NOT NULL AS unread_index,
+    EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.notifications'::regclass AND contype='u' AND convalidated) AS unique_key,
+    NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.notifications'::regclass AND NOT convalidated) AS constraints_valid,
+    (SELECT count(*)=5 FROM pg_trigger WHERE tgname=ANY(ARRAY['trg_notifications_favorites','trg_notifications_bookings',
+      'trg_notifications_payments','trg_notifications_tours','trg_notifications_departures']) AND NOT tgisinternal AND tgenabled='O') AS triggers_present,
+    to_regprocedure('public.sts_notify_customer(integer,text,text,text,text,text)') IS NOT NULL AS helper_present,
+    to_regprocedure('public.sts_notification_event()') IS NOT NULL AS trigger_function_present`)).rows[0];
+  if (!Object.values(schema).every(Boolean)) throw new Error('CLOUD notifications schema postcondition failed.');
+  const data = (await client.query(`SELECT count(*)::text AS count,count(*) FILTER(WHERE read_at IS NULL)::int AS unread,
+    count(*) FILTER(WHERE event_type='LOGIN_SUCCESS')::int AS logins FROM public.notifications`)).rows[0];
+  if (data.count !== before.expected || data.unread !== 0 || data.logins !== 0) throw new Error('CLOUD historical notification backfill postcondition failed.');
+  const initial = await captureNotificationsBusinessData(client, ['notifications']);
+  await client.query(`SELECT public.sts_notify_customer(user_id,event_type,title,message,href,event_key)
+    FROM public.notifications ORDER BY id LIMIT 1`);
+  const repeated = await captureNotificationsBusinessData(client, ['notifications']);
+  if (JSON.stringify(initial) !== JSON.stringify(repeated)) throw new Error('CLOUD notifications duplicate-event postcondition failed.');
+  console.log(`Notifications backfill verified: ${data.count} read historical events; business data and existing sequences MATCH.`);
+}
+
 async function main() {
   let client;
   let lockAcquired = false;
@@ -389,9 +534,12 @@ async function main() {
     const cloud = argv.includes('--cloud');
     const config = cloud ? buildCloudConnectionConfig(mode) : buildConnectionConfig(mode);
 
+    if (mode === 'apply-notifications-017') verifyNotificationsBackup();
+
     client = new Client(config);
 
     await client.connect();
+    if (mode === 'plan') await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
 
     console.log('\n========================================');
     console.log(' Smart Travel System - DB Migration');
@@ -402,8 +550,10 @@ async function main() {
     if (cloud) {
       if (client.connection.stream.authorized !== true) throw new Error('CLOUD TLS verification failed.');
       const result = await client.query(`SELECT current_database() AS name,
+        host(inet_server_addr()) AS server,
         COALESCE((SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()), FALSE) AS tls`);
       assertCloudDatabaseIdentity(result.rows[0], config.database);
+      if (['127.0.0.1', '::1'].includes(result.rows[0].server)) throw new Error('CLOUD server must not be loopback.');
       console.log('CLOUD database and TLS verified.');
     } else {
       await verifyDatabase(client, config.database, mode);
@@ -422,6 +572,16 @@ async function main() {
     // Validate all existing checksums before applying SQL.
     const plan = buildMigrationPlan(files, applied);
     assertMigrationApplyTarget(plan, config.database, mode, cloud);
+
+    if (!cloud && mode !== 'plan' && plan.some((item) => item.file === NOTIFICATIONS_MIGRATION && item.status === 'APPLY')) {
+      const target = (await client.query(`SELECT current_database() AS name,
+        host(inet_server_addr()) AS server,host(inet_client_addr()) AS client,
+        inet_server_port() AS port`)).rows[0];
+      if (cloud || target.name !== DATA03_TEST_DATABASE || target.port !== 5432 ||
+          !['127.0.0.1','::1'].includes(target.server) || !['127.0.0.1','::1'].includes(target.client)) {
+        throw new Error('Migration 017 actual connection must be LOCAL TEST on loopback port 5432.');
+      }
+    }
 
     console.log('\n=== MIGRATION PLAN ===');
 
@@ -446,6 +606,7 @@ async function main() {
     // Read-only mode: do not create schema_migrations
     // and do not execute migration SQL.
     if (mode === 'plan') {
+      await client.query('ROLLBACK');
       console.log('\nMigration plan completed.');
       console.log('No database changes were made.');
       return;
@@ -457,6 +618,7 @@ async function main() {
     }
 
     const cloudEmailApply = cloud && mode === 'apply-email-016';
+    const cloudNotificationsApply = cloud && mode === 'apply-notifications-017';
     if (cloudEmailApply) {
       if (pending.length !== 1 || pending[0].file !== CLOUD_EMAIL_OUTBOX_MIGRATION) {
         throw new Error('CLOUD migration blocked: plan must contain only migration 016.');
@@ -478,14 +640,14 @@ async function main() {
       '006_payment_core.sql', '007_chatbot.sql', '008_platform_settings.sql',
       '009_tour_services.sql', '010_vnpay_payment_method.sql', '011_tour_embedding_cache.sql',
       '012_tour_source_provenance.sql', '013_booking_snapshot.sql', '015_travel_styles.sql',
-      '016_email_outbox.sql'
+      '016_email_outbox.sql', '017_in_app_notifications.sql'
     ]);
     const data03Target = !cloud && config.database === 'smart_travel_system_v2_data03_test';
-    if (!cloudEmailApply && pending.some((item) => data03Target ? !data03Migrations.has(item.file) : item.file !== '015_travel_styles.sql')) {
+    if (!cloudEmailApply && !cloudNotificationsApply && pending.some((item) => data03Target ? !data03Migrations.has(item.file) : item.file !== '015_travel_styles.sql')) {
       throw new Error('Migration blocked: DATA-02 APPLY permits only migration 015.');
     }
 
-    if (!cloudEmailApply) await ensureMigrationTable(client);
+    if (!cloudEmailApply && !cloudNotificationsApply) await ensureMigrationTable(client);
 
     let appliedCount = 0;
 
@@ -495,7 +657,9 @@ async function main() {
       await client.query('BEGIN');
 
       try {
+        const notificationsBaseline = cloudNotificationsApply ? await prepareCloudNotifications017(client) : null;
         await client.query(item.sql);
+        if (notificationsBaseline) await verifyCloudNotifications017(client, notificationsBaseline);
 
         if (cloudEmailApply) {
           const schema = (await client.query(`
@@ -573,6 +737,10 @@ if (require.main === module) void main();
 module.exports = {
   assertCloudDatabaseIdentity,
   assertCloudEmail016Approval,
+  assertCloudNotifications017Approval,
+  verifyNotificationsBackup,
+  prepareCloudNotifications017,
+  verifyCloudNotifications017,
   assertMigrationApplyTarget,
   buildCloudConnectionConfig,
   getMode,

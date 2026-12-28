@@ -22,6 +22,7 @@ import { PlatformSettingsModule } from './platform-settings/platform-settings.mo
 import { FavoritesModule } from './favorites/favorites.module';
 import { EmailNotificationsModule } from './email-notifications/email-notifications.module';
 import { EmailManagementModule } from './email-notifications/email-management.module';
+import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
   imports: [
@@ -50,6 +51,7 @@ import { EmailManagementModule } from './email-notifications/email-management.mo
     FavoritesModule,
     EmailNotificationsModule,
     EmailManagementModule,
+    NotificationsModule,
   ],
 })
 export class AppModule {}

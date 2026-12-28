@@ -18,6 +18,7 @@ import { JwtPayload } from './interfaces/auth-user.interface';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { DatabaseService } from '../database/database.service';
 import { PoolClient } from 'pg';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   AuthUserRecord,
   UsersRepository,
@@ -35,6 +36,8 @@ export class AuthService {
     private readonly emailNotificationsService?: EmailNotificationsService,
     @Optional()
     private readonly databaseService?: DatabaseService,
+    @Optional()
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -137,6 +140,10 @@ export class AuthService {
     }
 
     const accessToken = await this.createAccessToken(user);
+
+    if (user.roleCode === 'CUSTOMER') {
+      await this.notificationsService?.loginSucceeded(user.id);
+    }
 
     return {
       accessToken,
